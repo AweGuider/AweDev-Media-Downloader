@@ -16,13 +16,20 @@ def healthy_diagnostics():
         "Facebook adapter",
         "TikTok adapter",
         "yt-dlp",
+        "yt-dlp update",
         "yt-dlp-ejs",
         "Instaloader",
+        "Instaloader update",
         "curl-cffi",
         "JS runtime",
         "ffmpeg",
         "ffprobe",
         "YouTube network",
+        "youtube_video_audio functional check",
+        "instagram_reels functional check",
+        "instagram_posts functional check",
+        "facebook_videos functional check",
+        "tiktok_videos functional check",
     )
     return [{"status": "pass", "label": label, "detail": "available"} for label in labels]
 
@@ -65,6 +72,70 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(provider_health(Provider.YOUTUBE, mode_health), "warn")
         instagram_modes = {mode.definition.key: mode.status for mode in mode_health}
         self.assertEqual(instagram_modes["instagram_posts"], "pass")
+
+    def test_missing_functional_result_keeps_provider_checking(self):
+        diagnostics = [
+            result
+            for result in healthy_diagnostics()
+            if result["label"] != "instagram_posts functional check"
+        ]
+
+        mode_health = assess_mode_health(diagnostics)
+
+        instagram_modes = {
+            mode.definition.key: mode.status
+            for mode in mode_health
+            if mode.definition.provider == Provider.INSTAGRAM
+        }
+        self.assertEqual(instagram_modes["instagram_posts"], "checking")
+        self.assertEqual(provider_health(Provider.INSTAGRAM, mode_health), "checking")
+
+    def test_unknown_functional_result_keeps_provider_unknown(self):
+        diagnostics = [
+            {**result, "status": "unknown", "detail": "network unavailable"}
+            if result["label"] == "tiktok_videos functional check"
+            else result
+            for result in healthy_diagnostics()
+        ]
+
+        mode_health = assess_mode_health(diagnostics)
+
+        self.assertEqual(provider_health(Provider.TIKTOK, mode_health), "unknown")
+
+    def test_failed_post_probe_makes_instagram_limited(self):
+        diagnostics = [
+            {**result, "status": "fail", "detail": "Instagram rejected the request"}
+            if result["label"] == "instagram_posts functional check"
+            else result
+            for result in healthy_diagnostics()
+        ]
+
+        mode_health = assess_mode_health(diagnostics)
+
+        instagram_modes = {
+            mode.definition.key: mode.status
+            for mode in mode_health
+            if mode.definition.provider == Provider.INSTAGRAM
+        }
+        self.assertEqual(instagram_modes["instagram_reels"], "pass")
+        self.assertEqual(instagram_modes["instagram_posts"], "fail")
+        self.assertEqual(provider_health(Provider.INSTAGRAM, mode_health), "warn")
+
+    def test_outdated_instaloader_makes_instagram_posts_limited(self):
+        diagnostics = [
+            {**result, "status": "warn", "detail": "local 4.15.3, latest 4.16"}
+            if result["label"] == "Instaloader update"
+            else result
+            for result in healthy_diagnostics()
+        ]
+
+        mode_health = assess_mode_health(diagnostics)
+
+        instagram_posts = next(
+            mode for mode in mode_health if mode.definition.key == "instagram_posts"
+        )
+        self.assertEqual(instagram_posts.status, "warn")
+        self.assertEqual(provider_health(Provider.INSTAGRAM, mode_health), "warn")
 
 
 class UrlFeedbackTests(unittest.TestCase):

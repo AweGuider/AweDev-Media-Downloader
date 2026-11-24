@@ -16,6 +16,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -43,7 +44,7 @@ from media_downloader.health import (
     assess_mode_health,
     provider_health,
 )
-from media_downloader.url_feedback import provider_from_url, user_facing_media_error
+from media_downloader.url_feedback import user_facing_media_error
 from media_downloader.ocr_component import (
     OcrComponentCancelled,
     OcrComponentManager,
@@ -73,6 +74,7 @@ PREVIEW_IMAGE_SIZE = (200, 112)
 MAX_THUMBNAIL_BYTES = 4 * 1024 * 1024
 HEALTH_COLORS = {
     "checking": "#6b7280",
+    "unknown": "#6b7280",
     "pass": "#1f8f4d",
     "warn": "#b7791f",
     "fail": "#b00020",
@@ -125,9 +127,9 @@ is_closing = False
 ui_queue = queue.Queue()
 startup_diagnostic_results = None
 mode_health_results = ()
-provider_session_issues = {}
 provider_status_widgets = {}
 about_window = None
+health_check_run_id = 0
 
 # For future implementation of stable progress UI update
 latest_progress = {"percent": "0%", "speed": "N/A", "eta": "Unknown"}
@@ -423,21 +425,21 @@ def check_js_runtime():
 
     return diagnostic("pass", "JS runtime", f"{version_line} ({runtime['source']})")
 
-def check_ytdlp_latest(local_version):
+def check_package_latest(package_name, label, local_version):
     try:
-        with urllib.request.urlopen("https://pypi.org/pypi/yt-dlp/json", timeout=5) as response:
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{package_name}/json", timeout=5) as response:
             data = json.loads(response.read().decode("utf-8"))
     except Exception as e:
-        return diagnostic("warn", "yt-dlp update", f"could not check latest version: {e}")
+        return diagnostic("warn", f"{label} update", f"could not check latest version: {e}")
 
     latest_version = data.get("info", {}).get("version")
     if not latest_version:
-        return diagnostic("warn", "yt-dlp update", "latest version unknown")
+        return diagnostic("warn", f"{label} update", "latest version unknown")
 
     if compare_versions(local_version, latest_version) < 0:
-        return diagnostic("warn", "yt-dlp update", f"local {local_version}, latest {latest_version}")
+        return diagnostic("warn", f"{label} update", f"local {local_version}, latest {latest_version}")
 
-    return diagnostic("pass", "yt-dlp update", f"local {local_version} is current")
+    return diagnostic("pass", f"{label} update", f"local {local_version} is current")
 
 def check_network():
     try:
@@ -496,7 +498,7 @@ def run_startup_diagnostics():
     ytdlp_version = getattr(yt_dlp.version, "__version__", None) or package_version("yt-dlp")
     if ytdlp_version:
         results.append(diagnostic("pass", "yt-dlp", ytdlp_version))
-        results.append(check_ytdlp_latest(ytdlp_version))
+        results.append(check_package_latest("yt-dlp", "yt-dlp", ytdlp_version))
     else:
         results.append(diagnostic("fail", "yt-dlp", "version unknown"))
 
@@ -509,8 +511,10 @@ def run_startup_diagnostics():
     instaloader_version = package_version("instaloader")
     if instaloader_version:
         results.append(diagnostic("pass", "Instaloader", instaloader_version))
+        results.append(check_package_latest("instaloader", "Instaloader", instaloader_version))
     else:
         results.append(diagnostic("fail", "Instaloader", "missing; Instagram posts are unavailable"))
+        results.append(diagnostic("unknown", "Instaloader update", "installed version unavailable"))
 
     curl_cffi_version = package_version("curl-cffi")
     if curl_cffi_version:
@@ -548,17 +552,26 @@ def run_startup_diagnostics():
     return results
 
 def format_diagnostics(results, media_health=()):
-    counts = {"pass": 0, "warn": 0, "fail": 0}
+    counts = {"pass": 0, "warn": 0, "fail": 0, "unknown": 0}
     for result in results:
-        counts[result["status"]] += 1
+        counts[result["status"]] = counts.get(result["status"], 0) + 1
 
-    lines = [f"Diagnostics: {counts['pass']} OK, {counts['warn']} warning(s), {counts['fail']} failure(s)"]
-    labels = {"pass": "OK", "warn": "WARN", "fail": "FAIL"}
+    summary = f"Diagnostics: {counts['pass']} OK, {counts['warn']} warning(s), {counts['fail']} failure(s)"
+    if counts["unknown"]:
+        summary += f", {counts['unknown']} unknown"
+    lines = [summary]
+    labels = {"pass": "OK", "warn": "WARN", "fail": "FAIL", "unknown": "UNKNOWN"}
     for result in results:
         lines.append(f"[{labels[result['status']]}] {result['label']}: {result['detail']}")
     if media_health:
         lines.extend(("", "Media support:"))
-        state_labels = {"pass": "READY", "warn": "LIMITED", "fail": "UNAVAILABLE"}
+        state_labels = {
+            "pass": "READY",
+            "warn": "LIMITED",
+            "fail": "UNAVAILABLE",
+            "checking": "CHECKING",
+            "unknown": "UNKNOWN",
+        }
         for mode in media_health:
             provider_label = PROVIDER_LABELS[mode.definition.provider]
             lines.append(
@@ -572,6 +585,8 @@ def diagnostics_color(results):
         return "#b00020"
     if "warn" in statuses:
         return "#8a5a00"
+    if "unknown" in statuses:
+        return HEALTH_COLORS["unknown"]
     return "#1b6b34"
 
 def show_diagnostics():
@@ -590,11 +605,28 @@ def toggle_diagnostics():
     else:
         show_diagnostics()
 
-def apply_startup_diagnostics(results):
+def apply_startup_diagnostics(run_id, results):
     global startup_diagnostic_results, mode_health_results
 
+    if run_id != health_check_run_id:
+        return
     startup_diagnostic_results = tuple(results)
     mode_health_results = assess_mode_health(results)
+    refresh_diagnostics_display()
+
+def apply_health_probe_result(run_id, result):
+    global startup_diagnostic_results, mode_health_results
+
+    if run_id != health_check_run_id or startup_diagnostic_results is None:
+        return
+    merged = [item for item in startup_diagnostic_results if item["label"] != result["label"]]
+    merged.append(result)
+    startup_diagnostic_results = tuple(merged)
+    mode_health_results = assess_mode_health(startup_diagnostic_results)
+    refresh_diagnostics_display()
+
+def refresh_diagnostics_display():
+    results = startup_diagnostic_results or ()
     formatted = format_diagnostics(results, mode_health_results)
     summary, _, details = formatted.partition("\n")
     color = diagnostics_color(results)
@@ -609,28 +641,93 @@ def apply_startup_diagnostics(results):
         show_diagnostics()
 
 def run_startup_diagnostics_async():
+    global health_check_run_id, startup_diagnostic_results, mode_health_results
+
+    health_check_run_id += 1
+    run_id = health_check_run_id
+    startup_diagnostic_results = None
+    mode_health_results = ()
     diagnostics_summary_label.config(text="Diagnostics: checking...", foreground="#333333")
     diagnostics_text.config(state=tk.NORMAL)
     diagnostics_text.delete("1.0", tk.END)
     diagnostics_text.config(state=tk.DISABLED)
+    update_provider_status_widgets()
 
     def worker():
         results = run_startup_diagnostics()
-        queue_ui("diagnostics", results)
+        queue_ui("diagnostics", run_id, results)
+        with ThreadPoolExecutor(max_workers=len(MODE_DEFINITIONS)) as executor:
+            futures = {
+                executor.submit(run_provider_health_probe, definition): definition
+                for definition in MODE_DEFINITIONS
+            }
+            for future in as_completed(futures):
+                queue_ui("health_probe_result", run_id, future.result())
 
     threading.Thread(target=worker, daemon=True).start()
+
+def run_provider_health_probe(definition):
+    try:
+        bundle = media_service.inspect(definition.probe_url)
+        if bundle.provider != definition.provider or not bundle.items:
+            raise ValueError("Representative media metadata was incomplete")
+        return diagnostic("pass", definition.probe_check, "representative media inspected")
+    except Exception as error:
+        message = clean_text(user_facing_media_error(definition.probe_url, error)) or error.__class__.__name__
+        status = "unknown" if probe_error_is_network_unknown(error, message) else "fail"
+        return diagnostic(status, definition.probe_check, message)
+
+def probe_error_is_network_unknown(error, message):
+    lowered = message.lower()
+    network_markers = (
+        "failed to resolve",
+        "name resolution",
+        "network is unreachable",
+        "no connection",
+        "connection timed out",
+        "connection aborted",
+        "temporary failure in name resolution",
+        "getaddrinfo failed",
+    )
+    if any(marker in lowered for marker in network_markers):
+        return True
+    for current in exception_chain(error):
+        if isinstance(current, (TimeoutError, ConnectionError, urllib.error.URLError)):
+            return True
+        error_name = current.__class__.__name__.lower()
+        if any(marker in error_name for marker in ("connectionerror", "timeout", "networkerror", "transporterror")):
+            return True
+    return False
+
+def exception_chain(error):
+    current = error
+    seen = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__ or current.__context__
 
 def provider_display_status(provider):
     if not startup_diagnostic_results:
         return "checking", "Checking..."
 
     status = provider_health(provider, mode_health_results)
-    if status != "fail" and provider in provider_session_issues:
-        return "warn", "Check failed"
-    return status, {"pass": "Ready", "warn": "Limited", "fail": "Unavailable"}[status]
+    return status, {
+        "pass": "Ready",
+        "warn": "Limited",
+        "fail": "Unavailable",
+        "checking": "Checking...",
+        "unknown": "Unknown",
+    }[status]
 
 def provider_detail_text(provider):
-    state_labels = {"pass": "Ready", "warn": "Limited", "fail": "Unavailable"}
+    state_labels = {
+        "pass": "Ready",
+        "warn": "Limited",
+        "fail": "Unavailable",
+        "checking": "Checking...",
+        "unknown": "Unknown",
+    }
     lines = []
     matching_health = [mode for mode in mode_health_results if mode.definition.provider == provider]
     if matching_health:
@@ -651,8 +748,6 @@ def provider_detail_text(provider):
         for mode_provider, label, detail in UNSUPPORTED_MODES
         if mode_provider == provider
     )
-    if provider in provider_session_issues:
-        lines.append(f"Last check failed: {provider_session_issues[provider]}")
     return "\n".join(lines)
 
 def draw_platform_icon(canvas, provider, color):
@@ -683,16 +778,6 @@ def update_provider_status_widgets():
         color = HEALTH_COLORS[status]
         draw_platform_icon(widgets["canvas"], provider, color)
         widgets["status_label"].config(text=status_text, foreground=color)
-
-def record_provider_check(url, error_message=None):
-    provider = provider_from_url(url)
-    if not provider:
-        return
-    if error_message:
-        provider_session_issues[provider] = error_message
-    else:
-        provider_session_issues.pop(provider, None)
-    update_provider_status_widgets()
 
 def create_provider_status_widget(parent, provider, column):
     card = ttk.Frame(parent, cursor="hand2")
@@ -765,7 +850,7 @@ def show_about_dialog():
 
     ttk.Label(
         content,
-        text="Readiness reflects local checks. Platform access is confirmed when a URL is checked.",
+        text="Readiness is verified in the background with representative public media checks.",
         foreground="#5f6368",
         wraplength=480,
         justify=tk.LEFT,
@@ -776,7 +861,12 @@ def show_about_dialog():
     links.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(14, 0))
     ttk.Button(links, text="About Project", command=lambda: open_external_url(PROJECT_URL, "About Project")).grid(row=0, column=0, padx=(0, 6))
     ttk.Button(links, text="About AweDev", command=lambda: open_external_url(LINKTREE_URL, "About AweDev")).grid(row=0, column=1, padx=(0, 6))
-    ttk.Button(links, text="Close", command=close_about).grid(row=0, column=2)
+    def retry_checks():
+        close_about()
+        run_startup_diagnostics_async()
+
+    ttk.Button(links, text="Retry Checks", command=retry_checks).grid(row=0, column=2, padx=(0, 6))
+    ttk.Button(links, text="Close", command=close_about).grid(row=0, column=3)
 
     about_window.protocol("WM_DELETE_WINDOW", close_about)
 
@@ -792,6 +882,8 @@ def process_ui_queue():
 
         if action == "diagnostics":
             apply_startup_diagnostics(*args)
+        elif action == "health_probe_result":
+            apply_health_probe_result(*args)
         elif action == "status":
             status_label.config(text=args[0])
         elif action == "media_info_results":
@@ -1632,7 +1724,6 @@ def apply_media_info_results(request_id, url, media_info, error_message=None):
         return
 
     if error_message:
-        record_provider_check(url, error_message)
         latest_media_info = None
         if not audio_only.get():
             resolution_menu.set("Unavailable")
@@ -1641,7 +1732,6 @@ def apply_media_info_results(request_id, url, media_info, error_message=None):
         return
 
     if not media_info:
-        record_provider_check(url, "No media metadata returned")
         latest_media_info = None
         if not audio_only.get():
             resolution_menu.set("Unavailable")
@@ -1649,7 +1739,6 @@ def apply_media_info_results(request_id, url, media_info, error_message=None):
         show_preview_error()
         return
 
-    record_provider_check(url)
     latest_media_info = media_info
     capabilities = media_info.get("capabilities")
     if capabilities and not capabilities.audio_extraction and audio_only.get():
@@ -2380,7 +2469,7 @@ status_label.grid(row=0, column=0, sticky="ew")
 
 diagnostics_header = ttk.Frame(status_frame)
 diagnostics_header.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-diagnostics_header.columnconfigure(1, weight=1)
+diagnostics_header.columnconfigure(2, weight=1)
 
 diagnostics_button = ttk.Button(
     diagnostics_header,
@@ -2389,8 +2478,15 @@ diagnostics_button = ttk.Button(
 )
 diagnostics_button.grid(row=0, column=0, sticky="w", padx=(0, 8))
 
+retry_diagnostics_button = ttk.Button(
+    diagnostics_header,
+    text="Retry Checks",
+    command=run_startup_diagnostics_async,
+)
+retry_diagnostics_button.grid(row=0, column=1, sticky="w", padx=(0, 8))
+
 diagnostics_summary_label = ttk.Label(diagnostics_header, text="Diagnostics: checking...")
-diagnostics_summary_label.grid(row=0, column=1, sticky="w")
+diagnostics_summary_label.grid(row=0, column=2, sticky="w")
 
 diagnostics_panel = ttk.Frame(status_frame)
 diagnostics_panel.grid(row=2, column=0, sticky="nsew", pady=(6, 0))

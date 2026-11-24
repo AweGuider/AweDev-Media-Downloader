@@ -10,10 +10,10 @@
 - Save the original post caption or description as a UTF-8 text file when it is available.
 - Download audio-only files as MP3, WAV, AAC, or FLAC.
 - Preview the checked media's thumbnail, title, creator, contents, and upload date before downloading.
-- See color-coded platform readiness and supported media immediately at startup.
+- See color-coded platform readiness from background checks of representative public media at startup.
 - Choose best available quality or a quality at or below the selected resolution.
 - Save repeated downloads with unique filenames.
-- Show dependency diagnostics for `yt-dlp`, `yt-dlp-ejs`, Instaloader, `curl-cffi`, JavaScript runtime support, `ffmpeg`, `ffprobe`, network access, and old PyInstaller temp folders.
+- Show dependency diagnostics and update checks for `yt-dlp` and Instaloader alongside JavaScript runtime, `curl-cffi`, `ffmpeg`, `ffprobe`, network, and old PyInstaller temp-folder checks.
 - Save user settings such as output folder, cleanup behavior, timestamp behavior, folder-opening behavior, mode, and format.
 - Optionally extract visible text into `.ocr.txt` sidecars through a separately downloaded OCR component.
 - Optionally create timestamped `.transcript.txt` sidecars from source subtitles or local speech recognition.
