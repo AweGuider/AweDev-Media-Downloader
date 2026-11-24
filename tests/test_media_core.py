@@ -1,7 +1,7 @@
 import tempfile
 import threading
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -93,6 +93,7 @@ class MediaCoreTests(unittest.TestCase):
             OptionsFactory(),
             loader_factory=lambda: fake_loader,
             post_factory=lambda _context, _shortcode: fake_post,
+            fallback_info_factory=lambda _url: (_ for _ in ()).throw(RuntimeError("yt-dlp unavailable")),
         )
 
         bundle = instagram.inspect("https://www.instagram.com/p/ABC123/")
@@ -145,6 +146,71 @@ class MediaCoreTests(unittest.TestCase):
         self.assertEqual(
             fake_loader.downloaded_urls,
             ["https://cdn.example/first.jpg", "https://cdn.example/second.mp4"],
+        )
+
+    def test_instagram_post_uses_raw_ytdlp_carousel_metadata(self):
+        fake_loader = FakeInstagramLoader()
+        fallback_info = {
+            "title": "Post by creator",
+            "uploader": "creator",
+            "description": "Public carousel caption",
+            "timestamp": datetime(2026, 9, 8, tzinfo=timezone.utc).timestamp(),
+            "entries": [
+                {
+                    "id": "image-item",
+                    "title": "Image item",
+                    "formats": [],
+                    "thumbnails": [
+                        {"url": "https://cdn.example/image-small.jpg", "width": 320, "height": 320},
+                        {"url": "https://cdn.example/image.jpg", "width": 1080, "height": 1080},
+                    ],
+                },
+                {
+                    "id": "video-item",
+                    "title": "Video item",
+                    "formats": [
+                        {
+                            "url": "https://cdn.example/video.mp4",
+                            "vcodec": "h264",
+                            "acodec": "aac",
+                            "height": 1080,
+                        },
+                    ],
+                    "thumbnails": [{"url": "https://cdn.example/video.jpg", "width": 1080, "height": 1080}],
+                },
+            ],
+        }
+        instagram = InstagramAdapter(
+            OptionsFactory(),
+            loader_factory=lambda: fake_loader,
+            post_factory=lambda _context, _shortcode: (_ for _ in ()).throw(RuntimeError("GraphQL unavailable")),
+            fallback_info_factory=lambda _url: fallback_info,
+        )
+
+        bundle = instagram.inspect("https://www.instagram.com/p/ABC123/")
+
+        self.assertEqual(bundle.media_type, MediaType.MIXED)
+        self.assertEqual(len(bundle.items), 2)
+        self.assertEqual(bundle.creator, "creator")
+        self.assertEqual(bundle.upload_date, "20260908")
+        self.assertEqual(bundle.description, "Public carousel caption")
+        with tempfile.TemporaryDirectory() as temp_directory:
+            result = instagram.download(
+                bundle,
+                options=SimpleNamespace(
+                    output_directory=Path(temp_directory),
+                    audio_only=False,
+                    preserve_upload_date=False,
+                    cleanup_enabled=True,
+                    group_multi_item=True,
+                ),
+                cancel_event=threading.Event(),
+            )
+
+        self.assertEqual([path.suffix for path in result.files], [".jpg", ".mp4", ".txt"])
+        self.assertEqual(
+            fake_loader.downloaded_urls,
+            ["https://cdn.example/image.jpg", "https://cdn.example/video.mp4"],
         )
 
     def test_duplicate_provider_registration_is_rejected(self):

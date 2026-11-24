@@ -1,9 +1,11 @@
 import shutil
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 import instaloader
+import yt_dlp
 
 from .base import MediaAdapter
 from .ytdlp_video import YtDlpVideoAdapter
@@ -24,7 +26,7 @@ class InstagramAdapter(MediaAdapter):
     provider = Provider.INSTAGRAM
     _HOSTS = {"instagram.com", "www.instagram.com"}
 
-    def __init__(self, options_factory, loader_factory=None, post_factory=None):
+    def __init__(self, options_factory, loader_factory=None, post_factory=None, fallback_info_factory=None):
         self._video_adapter = YtDlpVideoAdapter(
             provider=self.provider,
             supported_hosts=self._HOSTS,
@@ -33,6 +35,8 @@ class InstagramAdapter(MediaAdapter):
         )
         self._loader_factory = loader_factory or self._create_loader
         self._post_factory = post_factory or instaloader.Post.from_shortcode
+        self._options_factory = options_factory
+        self._fallback_info_factory = fallback_info_factory or self._extract_ytdlp_post_info
 
     @staticmethod
     def _create_loader():
@@ -73,12 +77,26 @@ class InstagramAdapter(MediaAdapter):
         if self._is_reel_path(parsed.path):
             return self._video_adapter.inspect(url)
 
-        shortcode, _, post = self._load_post(parsed.path)
-        item_media = self._post_media(post)
+        shortcode = self._post_shortcode(parsed.path)
+        if not shortcode:
+            raise ValueError("This Instagram post URL is not supported")
+        try:
+            fallback = self._fallback_post_data(url)
+            item_media = fallback["items"]
+            upload_date = fallback["upload_date"]
+            creator = fallback["creator"]
+            description = fallback["description"]
+        except Exception as ytdlp_error:
+            try:
+                _, _, post = self._load_post(parsed.path)
+            except Exception as instaloader_error:
+                raise instaloader_error from ytdlp_error
+            item_media = self._post_media(post)
+            upload_date = post.date_utc.strftime("%Y%m%d")
+            creator = post.owner_username
+            description = getattr(post, "caption", None)
         if not item_media:
             raise ValueError("Instagram did not return any downloadable media")
-        upload_date = post.date_utc.strftime("%Y%m%d")
-        creator = post.owner_username
         title = f"Instagram post by {creator} [{shortcode}]"
         items = tuple(
             MediaItem(
@@ -94,7 +112,7 @@ class InstagramAdapter(MediaAdapter):
             provider=self.provider,
             source_url=url,
             title=title,
-            description=getattr(post, "caption", None),
+            description=description,
             creator=creator,
             upload_date=upload_date,
             thumbnail_url=_first_thumbnail(item_media),
@@ -111,6 +129,51 @@ class InstagramAdapter(MediaAdapter):
             raise ValueError("This Instagram post URL is not supported")
         loader = self._loader_factory()
         return shortcode, loader, self._post_factory(loader.context, shortcode)
+
+    def _extract_ytdlp_post_info(self, url: str):
+        options = self._options_factory({"noplaylist": False, "skip_download": True})
+        with yt_dlp.YoutubeDL(options) as ydl:
+            return ydl.extract_info(url, download=False, process=False)
+
+    def _fallback_post_data(self, url: str):
+        info = self._fallback_info_factory(url)
+        entries = [entry for entry in info.get("entries") or [] if entry] or [info]
+        item_media = []
+        for entry in entries:
+            formats = [media_format for media_format in entry.get("formats") or [] if media_format.get("url")]
+            thumbnail_url = _best_thumbnail(entry.get("thumbnails") or []) or entry.get("thumbnail")
+            if formats:
+                best_format = max(formats, key=_format_preference)
+                media_type = MediaType.VIDEO
+                media_url = best_format["url"]
+            else:
+                media_type = MediaType.IMAGE
+                media_url = thumbnail_url
+            if media_url:
+                item_media.append((media_type, media_url, thumbnail_url))
+        if not item_media:
+            raise ValueError("yt-dlp did not return any downloadable Instagram media")
+
+        timestamp = info.get("timestamp") or next(
+            (entry.get("timestamp") for entry in entries if entry.get("timestamp")),
+            None,
+        )
+        date_utc = (
+            datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
+            if timestamp
+            else datetime.now(timezone.utc).replace(tzinfo=None)
+        )
+        creator = info.get("uploader_id") or info.get("uploader") or info.get("channel") or "unknown"
+        return {
+            "items": item_media,
+            "creator": creator,
+            "upload_date": date_utc.strftime("%Y%m%d"),
+            "date_utc": date_utc,
+            "description": info.get("description") or next(
+                (entry.get("description") for entry in entries if entry.get("description")),
+                None,
+            ),
+        }
 
     @staticmethod
     def _post_media(post):
@@ -142,12 +205,27 @@ class InstagramAdapter(MediaAdapter):
         if options.audio_only:
             raise ValueError("Audio-only mode is not available for Instagram posts")
 
-        shortcode, loader, post = self._load_post(parsed.path)
-        item_media = self._post_media(post)
+        shortcode = self._post_shortcode(parsed.path)
+        if not shortcode:
+            raise ValueError("This Instagram post URL is not supported")
+        loader = self._loader_factory()
+        try:
+            fallback = self._fallback_post_data(bundle.source_url)
+            item_media = fallback["items"]
+            creator = fallback["creator"]
+            date_utc = fallback["date_utc"]
+        except Exception as ytdlp_error:
+            try:
+                post = self._post_factory(loader.context, shortcode)
+            except Exception as instaloader_error:
+                raise instaloader_error from ytdlp_error
+            item_media = self._post_media(post)
+            creator = post.owner_username
+            date_utc = post.date_utc
         if not item_media:
             raise ValueError("Instagram did not return any downloadable media")
         staging_directory = Path(tempfile.mkdtemp(prefix="awedev-instagram-"))
-        base_name = sanitize_filename(f"Instagram post by {post.owner_username} [{shortcode}]")
+        base_name = sanitize_filename(f"Instagram post by {creator} [{shortcode}]")
         try:
             for index, (_, media_url, _) in enumerate(item_media, start=1):
                 if cancel_event.is_set():
@@ -165,7 +243,7 @@ class InstagramAdapter(MediaAdapter):
                 loader.download_pic(
                     str(staging_directory / f"{base_name}{suffix}"),
                     media_url,
-                    post.date_utc,
+                    date_utc,
                 )
 
             write_description_sidecar(staging_directory, base_name, bundle.description)
@@ -180,3 +258,29 @@ class InstagramAdapter(MediaAdapter):
 
 def _first_thumbnail(item_media):
     return item_media[0][2] if item_media else None
+
+
+def _best_thumbnail(thumbnails):
+    candidates = [thumbnail for thumbnail in thumbnails if thumbnail.get("url")]
+    if not candidates:
+        return None
+    return max(
+        enumerate(candidates),
+        key=lambda item: (
+            int(item[1].get("width") or 0) * int(item[1].get("height") or 0),
+            int(item[1].get("width") or 0),
+            item[0],
+        ),
+    )[1]["url"]
+
+
+def _format_preference(media_format):
+    has_video = media_format.get("vcodec") not in {None, "none"}
+    has_audio = media_format.get("acodec") not in {None, "none"}
+    return (
+        has_video and has_audio,
+        has_video,
+        int(media_format.get("height") or 0),
+        float(media_format.get("tbr") or 0),
+        int(media_format.get("filesize") or media_format.get("filesize_approx") or 0),
+    )
