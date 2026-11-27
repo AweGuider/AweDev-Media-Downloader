@@ -1,7 +1,11 @@
 import unittest
 
 from media_downloader import Provider, UnsupportedUrlError
-from media_downloader.health import assess_mode_health, provider_health
+from media_downloader.health import (
+    assess_mode_health,
+    provider_health,
+    provider_maintenance_notices,
+)
 from media_downloader.url_feedback import (
     provider_from_url,
     unsupported_url_message,
@@ -121,7 +125,7 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(instagram_modes["instagram_posts"], "fail")
         self.assertEqual(provider_health(Provider.INSTAGRAM, mode_health), "warn")
 
-    def test_outdated_instaloader_makes_instagram_posts_limited(self):
+    def test_outdated_instaloader_keeps_instagram_ready_with_update_notice(self):
         diagnostics = [
             {**result, "status": "warn", "detail": "local 4.15.3, latest 4.16"}
             if result["label"] == "Instaloader update"
@@ -134,8 +138,27 @@ class HealthTests(unittest.TestCase):
         instagram_posts = next(
             mode for mode in mode_health if mode.definition.key == "instagram_posts"
         )
-        self.assertEqual(instagram_posts.status, "warn")
-        self.assertEqual(provider_health(Provider.INSTAGRAM, mode_health), "warn")
+        self.assertEqual(instagram_posts.status, "pass")
+        self.assertEqual(provider_health(Provider.INSTAGRAM, mode_health), "pass")
+        self.assertEqual(
+            provider_maintenance_notices(Provider.INSTAGRAM, diagnostics),
+            ("Update available — Instaloader: local 4.15.3, latest 4.16",),
+        )
+
+    def test_outdated_ytdlp_does_not_limit_any_provider(self):
+        diagnostics = [
+            {**result, "status": "warn", "detail": "local 2026.08.19, latest 2026.11.23"}
+            if result["label"] == "yt-dlp update"
+            else result
+            for result in healthy_diagnostics()
+        ]
+
+        mode_health = assess_mode_health(diagnostics)
+
+        self.assertTrue(all(mode.status == "pass" for mode in mode_health))
+        for provider in Provider:
+            with self.subTest(provider=provider):
+                self.assertEqual(provider_health(provider, mode_health), "pass")
 
 
 class UrlFeedbackTests(unittest.TestCase):

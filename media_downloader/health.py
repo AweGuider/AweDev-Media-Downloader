@@ -11,6 +11,7 @@ class ModeDefinition:
     required_checks: tuple[str, ...]
     partial_checks: tuple[str, ...] = ()
     probe_url: str = ""
+    maintenance_checks: tuple[str, ...] = ()
 
     @property
     def probe_check(self) -> str:
@@ -30,40 +31,45 @@ MODE_DEFINITIONS = (
         Provider.YOUTUBE,
         "Videos and audio",
         ("YouTube adapter", "yt-dlp", "youtube_video_audio functional check"),
-        ("yt-dlp update", "yt-dlp-ejs", "JS runtime", "ffmpeg", "ffprobe", "YouTube network"),
+        ("yt-dlp-ejs", "JS runtime", "ffmpeg", "ffprobe", "YouTube network"),
         "https://www.youtube.com/watch?v=QDia3e12czc",
+        ("yt-dlp update",),
     ),
     ModeDefinition(
         "instagram_reels",
         Provider.INSTAGRAM,
         "Reels",
         ("Instagram adapter", "yt-dlp", "instagram_reels functional check"),
-        ("yt-dlp update", "ffmpeg", "ffprobe"),
+        ("ffmpeg", "ffprobe"),
         "https://www.instagram.com/reel/Chunk8-jurw/",
+        ("yt-dlp update",),
     ),
     ModeDefinition(
         "instagram_posts",
         Provider.INSTAGRAM,
         "Posts and carousels",
         ("Instagram adapter", "Instaloader", "instagram_posts functional check"),
-        ("Instaloader update",),
+        (),
         "https://www.instagram.com/p/DfxoTLroYRw/",
+        ("Instaloader update",),
     ),
     ModeDefinition(
         "facebook_videos",
         Provider.FACEBOOK,
         "Videos and Reels",
         ("Facebook adapter", "yt-dlp", "facebook_videos functional check"),
-        ("yt-dlp update", "ffmpeg", "ffprobe"),
+        ("ffmpeg", "ffprobe"),
         "https://www.facebook.com/video.php?v=274175099429670",
+        ("yt-dlp update",),
     ),
     ModeDefinition(
         "tiktok_videos",
         Provider.TIKTOK,
         "Videos",
         ("TikTok adapter", "yt-dlp", "curl-cffi", "tiktok_videos functional check"),
-        ("yt-dlp update", "ffmpeg", "ffprobe"),
+        ("ffmpeg", "ffprobe"),
         "https://www.tiktok.com/@patroxofficial/video/6742501081818877190?langCountry=en",
+        ("yt-dlp update",),
     ),
 )
 
@@ -127,6 +133,25 @@ def provider_health(provider: Provider, mode_health) -> str:
     if any(status != "pass" for status in statuses):
         return "warn"
     return "pass"
+
+
+def provider_maintenance_notices(provider: Provider, diagnostics) -> tuple[str, ...]:
+    checks = {result["label"]: result for result in diagnostics}
+    check_names = dict.fromkeys(
+        check_name
+        for definition in MODE_DEFINITIONS
+        if definition.provider == provider
+        for check_name in definition.maintenance_checks
+    )
+    notices = []
+    for check_name in check_names:
+        result = checks.get(check_name)
+        if not result or result["status"] == "pass":
+            continue
+        label = check_name.removesuffix(" update")
+        heading = "Update available" if result["detail"].startswith("local ") else "Update status"
+        notices.append(f"{heading} — {label}: {result['detail']}")
+    return tuple(notices)
 
 
 def _check_issues(check_names, checks, failure_only=False):

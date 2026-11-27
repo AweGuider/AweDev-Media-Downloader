@@ -43,6 +43,7 @@ from media_downloader.health import (
     UNSUPPORTED_MODES,
     assess_mode_health,
     provider_health,
+    provider_maintenance_notices,
 )
 from media_downloader.url_feedback import user_facing_media_error
 from media_downloader.ocr_component import (
@@ -748,6 +749,7 @@ def provider_detail_text(provider):
         for mode_provider, label, detail in UNSUPPORTED_MODES
         if mode_provider == provider
     )
+    lines.extend(provider_maintenance_notices(provider, startup_diagnostic_results or ()))
     return "\n".join(lines)
 
 def draw_platform_icon(canvas, provider, color):
