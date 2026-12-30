@@ -1,6 +1,6 @@
 # AweDev Media Downloader
 
-[AweDev Media Downloader](https://github.com/AweGuider/AweDev-Media-Downloader) is a small Windows-first desktop downloader for saving media from supported social platforms. It wraps provider adapters in a Tkinter GUI, uses `yt-dlp` for video extraction, bundles runtime helpers for release builds, and shows startup diagnostics so users can see whether downloader dependencies are healthy.
+[AweDev Media Downloader](https://github.com/AweGuider/AweDev-Media-Downloader) is a Windows-first desktop downloader for saving media from supported social platforms. Its pywebview interface runs locally in WebView2. Python handles provider checks, media downloads, optional processing and engine updates.
 
 ## Features
 
@@ -27,7 +27,7 @@ If this tool saved you time, you can buy a cappuccino to support the road to fut
 
 ## Supported Platform
 
-The first public release target is Windows. The source may run on other platforms with Python and compatible dependencies, but non-Windows use is not the release target yet.
+Windows requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The desktop interface ships with the app and needs no external web server.
 
 ## Install From Release
 
@@ -38,15 +38,15 @@ The first public release target is Windows. The source may run on other platform
 
 The release EXE is intended to include the needed Python app package, thumbnail preview support, `ffmpeg`, `ffprobe`, and a JavaScript runtime used by `yt-dlp`.
 
-Visible-text extraction is an optional component and is not bundled into the main EXE. When a release provides a verified OCR component, enabling **Extract visible text from media** offers to download it from this project's GitHub Releases page. The component is stored under `%LOCALAPPDATA%\AweDevMediaDownloader\components\ocr`, and OCR processing stays local. Disabling OCR leaves the component installed; use **Remove component** to reclaim its disk space.
+Visible-text extraction is an optional component and is not bundled into the main EXE. When a release provides a verified OCR component, enabling **Extract visible text** offers to download it from this project's GitHub Releases page. The component is stored under `%LOCALAPPDATA%\AweDevMediaDownloader\components\ocr`, and OCR processing stays local. Disabling OCR leaves the component installed; use **Updates & Components** > **Manage** > **Remove component** to reclaim its disk space.
 
-Speech transcription is also an optional component and is not bundled into the main EXE. Enabling **Create speech transcript** offers to download the verified component when one is published. The app prefers source subtitles when available and otherwise runs `whisper.cpp` locally. The component is stored under `%LOCALAPPDATA%\AweDevMediaDownloader\components\transcription`; downloaded media is not uploaded for transcription.
+Speech transcription is also an optional component and is not bundled into the main EXE. Enabling **Create transcript** offers to download the verified component when one is published. The app prefers source subtitles when available and otherwise runs `whisper.cpp` locally. The component is stored under `%LOCALAPPDATA%\AweDevMediaDownloader\components\transcription`; downloaded media is not uploaded for transcription.
 
 ## Run From Source
 
 Requirements:
 
-- Windows
+- Windows with Microsoft Edge WebView2 Runtime
 - Python 3.13 or newer
 - `ffmpeg` and `ffprobe` available on `PATH`
 - Node or Deno available on `PATH`
@@ -141,9 +141,17 @@ build_transcription_component.bat
 
 The builder packages and self-tests the worker, `whisper.cpp`, models, and notices; writes its ZIP and checksum under `release\components\transcription\<version>\`; and can generate `assets\transcription-component.json` for a version-specific GitHub release. Upload that exact ZIP before building the main application.
 
+## Update the download engine
+
+When **Updates & Components** shows a newer stable yt-dlp version, select **Update engine** and confirm. Wait for verification to finish, then close and reopen the app. Existing downloads keep using the current engine. Use **Check for updates** to refresh the available version. An update notice alone leaves provider readiness unchanged.
+
+The app downloads the official yt-dlp, matching yt-dlp-ejs and certifi Python wheels from PyPI. It checks compatibility with the remaining installed dependencies, verifies SHA-256 against PyPI metadata and tests the engine in a separate process before selecting it. This trusts PyPI and the upstream publishers. The test checks local loading and resources and cannot guarantee that a site will accept a download.
+
+Updates live in `%LOCALAPPDATA%\AweDevMediaDownloader\components\engine` and leave the EXE and system Python unchanged. **Restore original** selects the app's original engine on restart. If a selected update fails verification or loading, the app falls back to the original. Older downloads of engine packages may remain on disk. A newer app build may still be required for changes to native libraries, JavaScript runtimes, FFmpeg or other dependencies.
+
 ## Troubleshooting
 
-- If diagnostics says `yt-dlp` is outdated, update the package in source builds or download a newer app release.
+- If a download fails with HTTP 403, check **Updates & Components** for an engine update and retry after restarting. Some services also restrict access by region or login.
 - If diagnostics says `ffmpeg` or `ffprobe` is missing, install FFmpeg and make sure both tools are on `PATH`, or use the packaged EXE.
 - If diagnostics says JavaScript runtime support is missing, install Node or Deno, or use the packaged EXE.
 - If a URL cannot be checked, confirm the media is public, available in your region, and reachable in a browser without signing in.

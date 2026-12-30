@@ -8,9 +8,12 @@ This project can package third-party tools so the Windows EXE works without a lo
 | --- | --- | --- |
 | `yt-dlp` | `yt-dlp[default,curl-cffi]>=2026.8.19` | Unlicense. Some upstream release formats can include differently licensed bundled code; this app packages the Python package, not the standalone upstream executable. |
 | `yt-dlp-ejs` | `yt-dlp-ejs>=0.8.0` | Unlicense, with prebuilt wheel contents also including MIT and ISC licensed code. |
+| `certifi` | Certificate bundle used by the download engine | MPL-2.0. In-app engine updates retain the original PyPI wheels and their notices. |
+| `packaging` | Version and compatibility checks | Apache-2.0 or BSD-2-Clause. |
 | `curl-cffi` | Installed through the `yt-dlp` extra | MIT license. Provides browser impersonation support used by volatile extractors such as TikTok. |
 | `Instaloader` | `instaloader>=4.16` | MIT license. Used for public Instagram picture, video-post, and carousel extraction. |
 | `Pillow` | `Pillow>=11.0.0` | Historical Permission Notice and Disclaimer license. Used for thumbnail preview image decoding and resizing. |
+| `pywebview` | `pywebview>=6.2.1,<7` | BSD-3-Clause. Local desktop UI hosted by the Microsoft Edge WebView2 Runtime on Windows. Include the WebView2 SDK notices and the licenses for pythonnet, clr-loader, Bottle and proxy-tools when packaging. |
 | `RapidOCR` | `rapidocr==3.9.2` | Apache License 2.0. Used only by the separately distributed optional OCR component. Its bundled PaddleOCR-derived model files are also distributed under Apache License 2.0; include RapidOCR's package and model notices. |
 | `ONNX Runtime` | `onnxruntime==1.30.0` | MIT license. CPU inference runtime used only by the optional OCR component. |
 | `PyInstaller` | `pyinstaller>=6.21.0` | GPLv2-or-later with PyInstaller's bootloader exception for distributing bundled applications. Build-time dependency. |
