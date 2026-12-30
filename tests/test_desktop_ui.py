@@ -23,7 +23,7 @@ class DesktopTests(unittest.TestCase):
         self.api = self.app.Desktop()
         self.video = MediaBundle(
             Provider.YOUTUBE, "https://example.com/song", "Song",
-            items=(MediaItem("1", MediaType.VIDEO, "Song", resolutions=("1080p", "720p")),),
+            items=(MediaItem("1", MediaType.VIDEO, "Song", duration=10, resolutions=("1080p", "720p")),),
             capabilities=DownloadCapabilities(audio_extraction=True, quality_selection=True, transcription=True),
         )
 
@@ -48,6 +48,15 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(result["error"], "Download cancelled")
             self.assertEqual(self.app.load_settings()["audio_format"], "WAV")
             self.assertIsNone(self.api._job)
+
+    def test_space_rechecked_before_start(self):
+        with patch.object(self.app.media_service, "inspect", return_value=self.video), \
+                patch.object(self.app, "download_video") as job:
+            self.api.inspect(self.video.source_url, 1)
+            self.assertEqual(self.api.storage(1, "720p", "wav")["size"], "1.92 MB")
+            with patch.object(self.app, "check_space", return_value=(0, "Not enough space")):
+                self.assertEqual(self.api.download(1, {})["error"], "Not enough space")
+            job.assert_not_called()
 
     def test_carousel_and_stale_checks(self):
         bundle = MediaBundle(Provider.INSTAGRAM, "https://example.com/post", "Post",
@@ -116,6 +125,12 @@ class DesktopTests(unittest.TestCase):
                 evaluate("document.querySelector('#audio').click()")
                 self.assertEqual(evaluate(rects), video)
                 self.assertTrue(evaluate("document.querySelector('#ocrlabel').hidden"))
+                wait_for("document.querySelector('#size').textContent.includes('KB')")
+                with patch.object(app, "check_space", return_value=(1, "Not enough space")):
+                    evaluate("document.querySelector('#video').click()")
+                    wait_for("!document.querySelector('#spaceWarning').hidden && document.querySelector('#download').disabled")
+                evaluate("document.querySelector('#recheck').click()")
+                wait_for("!document.querySelector('#download').disabled")
                 evaluate("document.querySelector('#video').click();document.querySelector('#audio').click()")
                 wait_for("!document.querySelector('.seg').getAnimations({subtree:true}).length")
                 self.assertEqual(evaluate(rects), video)

@@ -198,6 +198,11 @@ html:has(dialog[open]){overflow:hidden}
     }
   }
 }
+#awe-window #size{display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:3px 9px;background:#e6f1ff;color:#104f8a;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+#awe-window #size.unknown{background:var(--base);color:var(--sub)}
+#awe-window #spaceWarning{background:#fff1e6;color:#843808;border:1px solid #f1c79f;padding:10px 12px;border-radius:6px;margin-top:10px;font-size:13px}
+#awe-window #spaceWarning button{padding:3px 9px;min-height:28px}
+#awe-window #free{font-variant-numeric:tabular-nums}
 </style></head>
 <body>
 <div id="awe-window">
@@ -219,7 +224,12 @@ html:has(dialog[open]){overflow:hidden}
     <img class="art" alt="">
     <span class="duration"></span>
    </div>
-   <div class="grow"><h3></h3><div class="row wrap meta"></div><div class="good" style="margin-top:8px"><i data-lucide="circle-check"></i>Ready to download</div></div>
+   <div class="grow"><h3></h3><div class="row wrap meta"></div>
+    <div class="row wrap" style="margin-top:8px">
+     <span id="size" role="status"></span>
+     <div class="good"><i data-lucide="circle-check"></i>Ready to download</div>
+    </div>
+   </div>
   </div>
   <div id="hint" class="note" role="status" hidden></div>
  </div>
@@ -232,9 +242,12 @@ html:has(dialog[open]){overflow:hidden}
   <div class="row wrap extra" id="extras" hidden><label class="check"><input id="preserve_upload_date" type="checkbox">Preserve upload date</label><label class="check"><input id="delete_temp_files" type="checkbox">Delete temporary files</label><label class="check"><input id="group_multi_item" type="checkbox">Group multi-item downloads</label></div>
  </div>
  <div class="block">
-  <label for="folder" class="fieldtitle">Save to</label>
+  <div class="row" style="margin-bottom:8px"><label for="folder" class="label">Save to</label><span id="free" class="sub end"></span></div>
   <div class="row wrap"><div class="field"><i data-lucide="folder"></i><input id="folder"  readonly></div><button id="browse">Browse…</button><button id="open" aria-label="Open folder" data-tooltip="Open folder"><i data-lucide="folder-open"></i></button></div>
   <div class="row wrap" style="margin-top:7px"><label class="check"><input id="open_folder_after_download" type="checkbox">Open folder after download</label><button class="flat link end" id="reset">Use Downloads</button></div>
+  <div class="row wrap" id="spaceWarning" hidden>
+   <div class="grow" role="alert"></div><button id="recheck">Check again</button>
+  </div>
  </div>
  <div class="row go rule wrap"><div class="grow" aria-live="polite"><div id="filename" class="label">Waiting for a link</div><div class="sub" id="summary">Check a media URL to enable download.</div><div class="progressline" id="dltrack" hidden><div style="width:0%"></div></div></div><button class="primary" id="download" disabled><i data-lucide="download"></i><span>Download</span></button></div>
 </main>

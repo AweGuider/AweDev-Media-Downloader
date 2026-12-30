@@ -33,6 +33,8 @@ class MediaItem:
     duration: float | int | None = None
     thumbnail_url: str | None = None
     resolutions: tuple[str, ...] = ()
+    formats: tuple[dict, ...] = field(default=(), compare=False, repr=False)
+    original_size: int | None = None
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ import yt_dlp
 
 from .base import MediaAdapter, ProgressHook
 from ..errors import DownloadCancelled
+from ..storage import estimate, space_issue
 from ..files import finalize_downloads, media_output_stem, move_downloads, write_description_sidecar
 from ..models import (
     DownloadCapabilities,
@@ -124,6 +125,10 @@ class YtDlpVideoAdapter(MediaAdapter):
 
     def _media_item(self, info: dict, parent: dict) -> MediaItem:
         title = info.get("title") or parent.get("title") or f"{self.display_name} video"
+        size_fields = ("height", "acodec", "vcodec", "filesize", "filesize_approx",
+                       "tbr", "abr", "asr", "audio_channels", "ext")
+        formats = tuple({key: stream[key] for key in size_fields if key in stream}
+                        for stream in info.get("formats") or [info] if not stream.get("has_drm"))
         return MediaItem(
             media_id=str(info.get("id") or parent.get("id") or "video"),
             media_type=MediaType.VIDEO,
@@ -132,6 +137,7 @@ class YtDlpVideoAdapter(MediaAdapter):
             duration=info.get("duration"),
             thumbnail_url=_best_thumbnail_url(info),
             resolutions=_extract_resolutions(info),
+            formats=formats,
         )
 
     def download(
@@ -141,6 +147,8 @@ class YtDlpVideoAdapter(MediaAdapter):
         cancel_event,
         progress_hook: ProgressHook | None = None,
     ) -> DownloadResult:
+        audio_format = options.audio_format if options.audio_only else None
+        expected = estimate(bundle, options.resolution, audio_format)
         staging_directory = Path(tempfile.mkdtemp(prefix="awedev-media-"))
         media_id = bundle.items[0].media_id if bundle.items else None
         title = media_output_stem(bundle.title, media_id)
@@ -153,12 +161,23 @@ class YtDlpVideoAdapter(MediaAdapter):
             if progress_hook:
                 progress_hook(info)
 
+        def before_conversion(info):
+            if cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled")
+            if info.get("status") != "started" or info.get("postprocessor") not in ("ExtractAudio", "Merger"):
+                return
+            free = shutil.disk_usage(staging_directory).free
+            issue = space_issue(staging_directory, "Temporary", expected.output or 0, free)
+            if issue:
+                raise DownloadCancelled(issue)
+
         common_options = {
             "outtmpl": output_template,
             "noplaylist": True,
             "fragment_retries": 10,
             "concurrent_fragments": 5,
             "progress_hooks": [progress],
+            "postprocessor_hooks": [before_conversion],
         }
         if getattr(options, "create_transcript", False) and bundle.subtitle_language:
             common_options.update({
@@ -190,6 +209,8 @@ class YtDlpVideoAdapter(MediaAdapter):
                 raise DownloadCancelled("Download cancelled")
             with yt_dlp.YoutubeDL(self._options_factory(download_options)) as ydl:
                 ydl.download([bundle.source_url])
+            if cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled")
             write_description_sidecar(staging_directory, title, bundle.description)
             group_name = title if options.group_multi_item and len(bundle.items) > 1 else None
             files = move_downloads(staging_directory, options.output_directory, group_name)

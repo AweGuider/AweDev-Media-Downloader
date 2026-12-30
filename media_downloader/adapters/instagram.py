@@ -80,8 +80,10 @@ class InstagramAdapter(MediaAdapter):
         shortcode = self._post_shortcode(parsed.path)
         if not shortcode:
             raise ValueError("This Instagram post URL is not supported")
+        sizes = {}
         try:
             fallback = self._fallback_post_data(url)
+            sizes = fallback["sizes"]
             item_media = fallback["items"]
             upload_date = fallback["upload_date"]
             creator = fallback["creator"]
@@ -105,8 +107,9 @@ class InstagramAdapter(MediaAdapter):
                 title=f"{title} {index}",
                 upload_date=upload_date,
                 thumbnail_url=thumbnail_url,
+                original_size=sizes.get(media_url),
             )
-            for index, (media_type, _, thumbnail_url) in enumerate(item_media, start=1)
+            for index, (media_type, media_url, thumbnail_url) in enumerate(item_media, start=1)
         )
         return MediaBundle(
             provider=self.provider,
@@ -139,6 +142,7 @@ class InstagramAdapter(MediaAdapter):
         info = self._fallback_info_factory(url)
         entries = [entry for entry in info.get("entries") or [] if entry] or [info]
         item_media = []
+        sizes = {}
         for entry in entries:
             formats = [media_format for media_format in entry.get("formats") or [] if media_format.get("url")]
             thumbnail_url = _best_thumbnail(entry.get("thumbnails") or []) or entry.get("thumbnail")
@@ -150,6 +154,9 @@ class InstagramAdapter(MediaAdapter):
                 media_type = MediaType.IMAGE
                 media_url = thumbnail_url
             if media_url:
+                source = best_format if formats else entry
+                if source.get("filesize") and source.get("url") == media_url:
+                    sizes[media_url] = source["filesize"]
                 item_media.append((media_type, media_url, thumbnail_url))
         if not item_media:
             raise ValueError("yt-dlp did not return any downloadable Instagram media")
@@ -166,6 +173,7 @@ class InstagramAdapter(MediaAdapter):
         creator = info.get("uploader_id") or info.get("uploader") or info.get("channel") or "unknown"
         return {
             "items": item_media,
+            "sizes": sizes,
             "creator": creator,
             "upload_date": date_utc.strftime("%Y%m%d"),
             "date_utc": date_utc,
@@ -245,6 +253,8 @@ class InstagramAdapter(MediaAdapter):
                     media_url,
                     date_utc,
                 )
+                if cancel_event.is_set():
+                    raise DownloadCancelled("Download cancelled")
 
             write_description_sidecar(staging_directory, base_name, bundle.description)
             group_name = base_name if options.group_multi_item and len(item_media) > 1 else None

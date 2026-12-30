@@ -10,6 +10,7 @@
 - Save the original post caption or description as a UTF-8 text file when it is available.
 - Download audio-only files as MP3, WAV, AAC, or FLAC.
 - Preview the checked media's thumbnail, title, creator, contents, and upload date before downloading.
+- See the selected format's size beside the preview and free space above the destination.
 - See color-coded platform readiness from background checks of representative public media at startup.
 - Choose best available quality or a quality at or below the selected resolution.
 - Save repeated downloads with unique filenames.
@@ -140,6 +141,14 @@ build_transcription_component.bat
 ```
 
 The builder packages and self-tests the worker, `whisper.cpp`, models, and notices; writes its ZIP and checksum under `release\components\transcription\<version>\`; and can generate `assets\transcription-component.json` for a version-specific GitHub release. Upload that exact ZIP before building the main application.
+
+## File size and free space
+
+The blue preview badge shows the reported media size or an estimate marked with ≈. Changing resolution or audio format recalculates it. Converted files can vary, especially FLAC. Sidecars are excluded. Live streams and posts with missing sizes may show **Size unavailable**.
+
+The app checks both the save folder and the system temporary folder. Conversion can require the source streams and the output at the same time. The check reserves 64 MB of free space per drive and runs again before downloading. If space is low, free space and select **Check again**, or use **Browse** to change the destination.
+
+Free space is monitored during the job even when the size is unknown. Cancellation takes effect at the next supported interruption point. An external conversion or an individual file transfer can continue until that step finishes.
 
 ## Update the download engine
 

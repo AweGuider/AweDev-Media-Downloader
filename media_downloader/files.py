@@ -6,6 +6,8 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from .storage import check_move
+
 
 def sanitize_filename(filename: str, fallback: str = "output") -> str:
     sanitized = re.sub(r'[<>:"/\\|?*]', "_", filename).strip().rstrip(".")
@@ -77,6 +79,7 @@ def move_downloads(
     )
     if not files:
         raise FileNotFoundError("The downloader did not produce an output file")
+    check_move(staging_directory, output_directory, files)
 
     destination_directory = output_directory
     if group_name:

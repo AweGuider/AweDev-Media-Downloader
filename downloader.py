@@ -52,6 +52,7 @@ from media_downloader.health import (
     provider_health,
 )
 from media_downloader.url_feedback import user_facing_media_error
+from media_downloader.storage import SpaceMonitor, check_space, estimate, readable
 from media_downloader.ocr_component import (
     OcrComponentCancelled,
     OcrComponentManager,
@@ -785,10 +786,6 @@ def download_video(download_settings, cancel_event, queue_status):
     url = download_settings["url"]
     output_dir = download_settings["output_dir"]
 
-    # If the user has not changed the output folder, use the default folder
-    if output_dir == os.getcwd():
-        output_dir = default_output_folder
-
     try:
         if cancel_event.is_set():
             raise DownloadCancelled("Download cancelled")
@@ -1052,6 +1049,17 @@ class Desktop:
             self.save({key: not remove})
             return True
 
+    def storage(self, request, resolution, audio_format):
+        with self._lock:
+            if request != self._request or not self._media:
+                return None
+            bundle = self._media["bundle"]
+            folder = self._settings["output_directory"]
+        size = estimate(bundle, resolution, audio_format)
+        free, issue = check_space(folder, size)
+        return dict(size=readable(size.output) if size.output else None, exact=size.exact,
+                    free=readable(free) if free is not None else None, issue=issue)
+
     def download(self, request, settings):
         with self._operation("download"):
             with self._lock:
@@ -1068,7 +1076,17 @@ class Desktop:
                        preserve_upload_date=options["preserve_upload_date"], group_multi_item=options["group_multi_item"],
                        extract_visible_text=options["extract_visible_text"] and not audio,
                        create_transcript=options["create_transcript"] and caps.transcription)
-            success, error, paths, warning = download_video(job, self._cancel, self._report)
+            size = estimate(job["bundle"], job["resolution"], job["audio_format"] if audio else None)
+            _, issue = check_space(job["output_dir"], size)
+            if issue:
+                return dict(success=False, error=issue)
+            with SpaceMonitor(job["output_dir"], self._cancel) as monitor:
+                success, error, paths, warning = download_video(job, self._cancel, self._report)
+            if monitor.issue:
+                if success:
+                    warning = "\n".join(filter(None, (warning, monitor.issue)))
+                else:
+                    error = monitor.issue
             return dict(success=success, error=error, paths=paths, warning=warning)
 
     def folder(self, action):

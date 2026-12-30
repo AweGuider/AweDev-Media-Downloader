@@ -58,12 +58,37 @@ function showDialog(updates) {
   if (!id("overlay").open) id("overlay").showModal();
   q(".modalmain").scrollTop = 0;
 }
+let storageCheck = 0;
+async function checkStorage() {
+  const ticket = ++storageCheck;
+  if (busy) return;
+  id("free").textContent = "";
+  id("spaceWarning").hidden = true;
+  if (!media) return;
+  id("download").disabled = true;
+  id("size").textContent = "Checking size…";
+  q("#preview .good").hidden = true;
+  const audio = prefs.audio_only ? prefs.audio_format.toLowerCase() : null;
+  const result = await api.storage(request, id("format").value, audio);
+  if (ticket !== storageCheck || !result) return;
+  const {size, exact, free, issue} = result;
+  id("size").textContent = size ? (media.count > 1 ? "Total " : "") + (exact ? "" : "≈ ") + size : "Size unavailable";
+  id("size").classList.toggle("unknown", !size);
+  id("size").title = !size ? "The source did not provide enough information." :
+    exact ? "Size reported by the source" : "Estimated media size after processing";
+  id("free").textContent = free ? free + " free" : "";
+  q("#spaceWarning .grow").textContent = issue;
+  id("spaceWarning").hidden = !issue;
+  q("#preview .good").hidden = Boolean(issue);
+  id("download").disabled = Boolean(issue);
+}
 function output() {
   const audio = prefs.audio_only;
   const multi = media?.count > 1;
   const format = audio ? prefs.audio_format : media?.kind === "video" ? "MP4" : "";
   const name = multi ? media.count + " items" : format;
   id("download").disabled = busy ? busy !== "download" : !media;
+  checkStorage();
   if (busy === "download") return;
   q("#download span").textContent = media && name ? "Download " + name : "Download";
   id("filename").textContent = media ? media.title + (format && !multi ? "." + format.toLowerCase() : "") : "Waiting for a link";
@@ -174,7 +199,7 @@ async function download() {
     await api.cancel();
     return;
   }
-  if (!media || busy) return;
+  if (!media || busy || id("download").disabled) return;
   id("dltrack").hidden = false;
   q("#dltrack div").style.width = "0%";
   id("download").classList.add("cancel");
@@ -407,7 +432,9 @@ window.addEventListener("pywebviewready", async () => {
   for (const key of ["browse","reset","open"]) click(key, async () => {
     prefs.output_directory = await api.folder(key);
     id("folder").title = id("folder").value = prefs.output_directory;
+    checkStorage();
   });
+  click("recheck", checkStorage);
   for (const key of ["author","project","issues","support"]) click(key, async () => {
     const link = await api.external(key);
     if (link) notice("Could not open browser", (copy(link) ? "Link copied.\n" : "") + link);
