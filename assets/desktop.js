@@ -29,6 +29,7 @@ for (const el of all("[data-tooltip]")) el.title = el.dataset.tooltip;
 const optional = {ocr: "extract_visible_text", transcript: "create_transcript"};
 const flags = ["delete_temp_files", "preserve_upload_date", "group_multi_item", "open_folder_after_download"];
 let api, app, prefs, media, health, checking = false, dismissed = false, busy = "", request = 0, timer;
+let downloadId = 0, cancelling = false;
 let writes = Promise.resolve();
 function save() {
   const values = {...prefs};
@@ -88,7 +89,7 @@ function output() {
   const multi = media?.count > 1;
   const format = audio ? prefs.audio_format : media?.kind === "video" ? "MP4" : "";
   const name = multi ? media.count + " items" : format;
-  id("download").disabled = busy ? busy !== "download" : !media;
+  id("download").disabled = busy ? busy !== "download" || cancelling : !media;
   checkStorage();
   if (busy === "download") return;
   q("#download span").textContent = media && name ? "Download " + name : "Download";
@@ -195,12 +196,16 @@ async function run(name, action, report) {
 }
 async function download() {
   if (busy === "download") {
+    if (cancelling) return;
+    cancelling = true;
     id("download").disabled = true;
-    id("summary").textContent = "Cancelling…";
-    await api.cancel();
+    q("#download span").textContent = "Cancelling…";
+    id("summary").textContent = "Stopping and cleaning up temporary files…";
+    await api.cancel(downloadId);
     return;
   }
   if (!media || busy || id("download").disabled) return;
+  downloadId++;
   id("dltrack").hidden = false;
   q("#dltrack div").style.width = "0%";
   id("download").classList.add("cancel");
@@ -208,18 +213,25 @@ async function download() {
   id("summary").textContent = "Connecting…";
   let result;
   try {
-    result = await run("download", () => api.download(request, prefs), text => {
+    result = await run("download", () => api.download(request, prefs, downloadId), text => {
+      if (cancelling) return;
       id("summary").textContent = text.replaceAll("\n"," · ");
       const match = text.match(/([\d.]+)%/);
       if (match) q("#dltrack div").style.width = match[1] + "%";
     });
   } finally {
+    cancelling = false;
     id("dltrack").hidden = true;
     id("download").classList.remove("cancel");
   }
   if (!result.success) {
     id("summary").textContent = result.error;
     if (result.error !== "Download cancelled") notice("Download failed", result.error);
+    return;
+  }
+  if (result.stopped) {
+    id("summary").textContent = "Processing stopped. Downloaded media was kept.";
+    await notice("Processing stopped", result.warning + "\n\nSaved to\n" + result.paths.join("\n"));
     return;
   }
   id("summary").textContent = result.warning ? "Completed with a processing warning" : "Download complete";

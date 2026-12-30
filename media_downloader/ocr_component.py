@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .worker import run_component
+
 
 OCR_PROTOCOL_VERSION = 1
 OCR_COMPONENT_NAME = "awedev-ocr"
@@ -224,23 +226,10 @@ class OcrComponentManager:
                 "response_path": str(response_path),
             }
             request_path.write_text(json.dumps(payload), encoding="utf-8")
-            process = subprocess.Popen(
-                [str(self.worker_path), "--request", str(request_path)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            code, stdout, stderr = run_component(
+                self.worker_path, request_path, cancel_event, OcrComponentCancelled,
             )
-            while process.poll() is None:
-                if cancel_event is not None and cancel_event.wait(0.1):
-                    process.terminate()
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                    raise OcrComponentCancelled("Download cancelled")
-            stdout, stderr = process.communicate()
-            if process.returncode != 0:
+            if code != 0:
                 raise OcrComponentError((stderr or stdout or "OCR processing failed").strip())
             try:
                 response = json.loads(response_path.read_text(encoding="utf-8"))

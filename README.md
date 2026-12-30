@@ -9,6 +9,7 @@
 - Optionally keep every item from a multi-item post together in one folder.
 - Save the original post caption or description as a UTF-8 text file when it is available.
 - Download audio-only files as MP3, WAV, AAC, or FLAC.
+- Cancel transfers, audio conversion and video merging. Cancellation removes unfinished files even when automatic cleanup is off. Cancelling optional text processing keeps the downloaded media.
 - Preview the thumbnail, title, creator, contents and upload time in your local time zone when available.
 - See the selected format's size beside the preview and free space above the destination.
 - See color-coded platform readiness from background checks of representative public media at startup.

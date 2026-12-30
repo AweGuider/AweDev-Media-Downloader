@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -51,6 +52,23 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(self.app.load_settings()["audio_format"], "WAV")
             self.assertIsNone(self.api._job)
 
+    def test_early_cancel_does_not_cancel_next_download(self):
+        self.api.cancel(1)
+        self.assertEqual(self.api.download(1, {}, 1)["error"], "Download cancelled")
+        with self.api._operation("download", 2):
+            self.api.cancel(1)
+            self.assertFalse(self.api._cancel.is_set())
+            self.api.cancel(2)
+            self.assertTrue(self.api._cancel.is_set())
+
+    def test_close_waits_for_cancelled_job(self):
+        with patch.object(self.api, "_window", create=True) as window:
+            with self.api._operation("download", 1):
+                self.assertFalse(self.api._on_close())
+                self.assertTrue(self.api._cancel.is_set())
+                window.destroy.assert_not_called()
+            window.destroy.assert_called_once()
+
     def test_space_rechecked_before_start(self):
         with patch.object(self.app.media_service, "inspect", return_value=self.video), \
                 patch.object(self.app, "download_video") as job:
@@ -69,7 +87,7 @@ class DesktopTests(unittest.TestCase):
             result = SimpleNamespace(files=(media,), file_timestamp=stamp, timestamp_warnings=(), transcript_sources=())
             text = SimpleNamespace(outputs=(transcript,), warnings=())
             with patch.object(self.app.media_service, "inspect", return_value=self.video), \
-                    patch.object(self.app.media_service, "download", return_value=result), \
+                    patch.object(self.app, "isolated_download", return_value=result), \
                     patch.object(self.app.ocr_component_manager, "is_installed", return_value=True), \
                     patch.object(self.app.transcription_component_manager, "is_installed", return_value=True), \
                     patch.object(self.app, "extract_visible_text", return_value=(ocr,)), \
@@ -79,6 +97,25 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue(response["success"], response)
                 self.assertIsNone(response["warning"])
                 self.assertEqual([p.stat().st_mtime for p in (ocr, transcript)], [stamp, stamp])
+
+    def test_cancel_ocr_keeps_media_removes_captions_and_skips_transcription(self):
+        with tempfile.TemporaryDirectory() as root:
+            media, captions = Path(root) / "film.mp4", Path(root) / "film.en.vtt"
+            media.touch()
+            captions.touch()
+            result = SimpleNamespace(files=(media,), file_timestamp=None, timestamp_warnings=(), transcript_sources=(captions,))
+            with patch.object(self.app.media_service, "inspect", return_value=self.video), \
+                    patch.object(self.app, "isolated_download", return_value=result), \
+                    patch.object(self.app.ocr_component_manager, "is_installed", return_value=True), \
+                    patch.object(self.app.transcription_component_manager, "is_installed", return_value=True), \
+                    patch.object(self.app, "extract_visible_text", side_effect=self.app.OcrComponentCancelled), \
+                    patch.object(self.app, "create_transcripts") as transcribe:
+                self.api.inspect(self.video.source_url, 1)
+                response = self.api.download(1, dict(audio_only=False, create_transcript=True, extract_visible_text=True))
+                self.assertTrue(response["stopped"], response)
+                self.assertEqual(response["paths"], (str(media),))
+                self.assertEqual(list(Path(root).iterdir()), [media])
+                transcribe.assert_not_called()
 
     def test_carousel_and_stale_checks(self):
         bundle = MediaBundle(Provider.INSTAGRAM, "https://example.com/post", "Post",
@@ -127,6 +164,15 @@ class DesktopTests(unittest.TestCase):
         window = app.create_desktop(self.api)
         errors = []
         evaluate = window.evaluate_js
+        release = threading.Event()
+
+        def delayed_cleanup(job, cancel, report):
+            report("Converting audio…")
+            if not cancel.wait(5):
+                raise AssertionError("Cancel did not reach the download")
+            report("Late progress")
+            release.wait(5)
+            return False, "Download cancelled", None, None
 
         def wait_for(expression):
             for _ in range(60):
@@ -160,6 +206,19 @@ class DesktopTests(unittest.TestCase):
                 wait_for("!document.querySelector('.seg').getAnimations({subtree:true}).length")
                 self.assertEqual(evaluate(rects), video)
                 self.assertTrue(evaluate("document.querySelector('#audio').matches('[aria-pressed=true]')"))
+                with patch.object(app, "download_video", delayed_cleanup):
+                    wait_for("!document.querySelector('#download').disabled")
+                    evaluate("document.querySelector('#download').click()")
+                    wait_for("document.querySelector('#summary').textContent.includes('Converting')")
+                    evaluate("document.querySelector('#download').click()")
+                    wait_for("document.querySelector('#download:disabled')?.innerText.includes('Cancelling')")
+                    time.sleep(.35)
+                    self.assertIn("cleaning up", evaluate("document.querySelector('#summary').textContent"))
+                    self.assertEqual(evaluate("getComputedStyle(document.querySelector('#download')).color"), "rgb(255, 255, 255)")
+                    release.set()
+                    wait_for("document.querySelector('#summary').textContent === 'Download cancelled'")
+                    wait_for("!document.querySelector('#download').disabled")
+                    self.assertFalse(evaluate("document.querySelector('#notice').open"))
                 evaluate("document.querySelector('#updates').click()")
                 self.assertTrue(evaluate("document.querySelector('#overlay').open"))
                 self.assertFalse(evaluate("document.querySelector('#install').hidden"))
@@ -183,6 +242,7 @@ class DesktopTests(unittest.TestCase):
             except BaseException as error:
                 errors.append(error)
             finally:
+                release.set()
                 window.destroy()
 
         results = [app.diagnostic("pass", str(idx), "ready") for idx in range(40)]

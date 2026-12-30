@@ -171,6 +171,8 @@ class YtDlpVideoAdapter(MediaAdapter):
             issue = space_issue(staging_directory, "Temporary", expected.output or 0, free)
             if issue:
                 raise DownloadCancelled(issue)
+            if progress_hook:
+                progress_hook({"status": "merging" if info["postprocessor"] == "Merger" else "converting"})
 
         common_options = {
             "outtmpl": output_template,

@@ -1,3 +1,8 @@
+import multiprocessing
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+
 import base64
 from contextlib import contextmanager
 import os
@@ -26,7 +31,9 @@ from download_engine import metadata as engine_metadata, start_engine
 
 APP_ID = "AweDevMediaDownloader"
 # Importing the provider registry also imports yt-dlp, so select the engine first.
-engine_store = start_engine(APP_ID)
+# Spawned transfers inherit the parent's engine paths, including pending-restart cases.
+if __name__ != "__mp_main__" and multiprocessing.parent_process() is None:
+    engine_store = start_engine(APP_ID)
 
 import webview
 import yt_dlp
@@ -53,6 +60,7 @@ from media_downloader.health import (
 )
 from media_downloader.url_feedback import user_facing_media_error
 from media_downloader.storage import SpaceMonitor, check_space, estimate, readable
+from media_downloader.worker import isolated_download
 from media_downloader.files import apply_file_times
 from media_downloader.ocr_component import (
     OcrComponentCancelled,
@@ -769,6 +777,10 @@ def make_progress_hook(cancel_event, queue_status):
             queue_status(f"Progress: {percent}\nSpeed: {speed}\nETA: {eta}")
         elif d["status"] == "finished":
             queue_status("Processing downloaded file...")
+        elif d["status"] == "converting":
+            queue_status("Converting audio…")
+        elif d["status"] == "merging":
+            queue_status("Merging video and audio…")
         else:
             queue_status("Working...")
 
@@ -805,7 +817,7 @@ def download_video(download_settings, cancel_event, queue_status):
             group_multi_item=download_settings["group_multi_item"],
             create_transcript=download_settings.get("create_transcript", False),
         )
-        result = media_service.download(bundle, options, cancel_event, make_progress_hook(cancel_event, queue_status))
+        result = isolated_download(bundle, options, cancel_event, queue_status)
         output_files = tuple(result.files)
         warning_messages = list(result.timestamp_warnings)
         if download_settings.get("extract_visible_text"):
@@ -820,14 +832,16 @@ def download_video(download_settings, cancel_event, queue_status):
                 )
                 output_files += ocr_files
             except OcrComponentCancelled:
-                raise DownloadCancelled("Download cancelled")
+                cancel_event.set()
             except Exception as error:
                 warning_messages.append(
                     f"Visible-text extraction: {clean_text(str(error)) or error.__class__.__name__}"
                 )
         if download_settings.get("create_transcript"):
-            queue_status("Creating speech transcript...")
             try:
+                if cancel_event.is_set():
+                    raise TranscriptionComponentCancelled("Download cancelled")
+                queue_status("Creating speech transcript...")
                 transcription_result = create_transcripts(
                     transcription_component_manager,
                     output_files,
@@ -839,7 +853,7 @@ def download_video(download_settings, cancel_event, queue_status):
                     f"Transcription: {warning}" for warning in transcription_result.warnings
                 )
             except TranscriptionComponentCancelled:
-                warning_messages.append("Transcription was cancelled; downloaded media was kept.")
+                cancel_event.set()
             except Exception as error:
                 warning_messages.append(
                     f"Transcription: {clean_text(str(error)) or error.__class__.__name__}"
@@ -848,8 +862,10 @@ def download_video(download_settings, cancel_event, queue_status):
                 for source_path in result.transcript_sources:
                     try:
                         source_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    except OSError as error:
+                        warning_messages.append(f"Could not remove temporary captions: {error}")
+        if cancel_event.is_set():
+            warning_messages.append("Processing stopped. Downloaded media was kept.")
         if result.file_timestamp is not None:
             sidecars = output_files[len(result.files):]
             warning_messages.extend(apply_file_times(sidecars, result.file_timestamp))
@@ -897,6 +913,8 @@ class Desktop:
         self._settings = {**DEFAULTS, "output_directory": output_directory}
         self._apply(saved_settings)
         self._job = None
+        self._download_id = None
+        self._cancelled_id = None
         self._cancel = threading.Event()
         self._closing = False
         self._media = None
@@ -1003,24 +1021,34 @@ class Desktop:
         self._progress = text
 
     @contextmanager
-    def _operation(self, name):
+    def _operation(self, name, download_id=None):
         with self._lock:
             if self._job or self._closing:
                 raise RuntimeError("Wait for the current operation to finish.")
             self._job = name
             self._cancel = threading.Event()
+            self._download_id = download_id
+            if download_id is not None and download_id == self._cancelled_id:
+                self._cancel.set()
             self._progress = "Preparing…"
         try:
             yield
         finally:
             with self._lock:
                 self._job = None
+                self._download_id = None
                 close = self._closing
             if close:
                 self._window.destroy()
 
-    def cancel(self):
-        self._cancel.set()
+    def cancel(self, download_id=None):
+        with self._lock:
+            # A click can arrive while the UI is still flushing settings.
+            if download_id is not None:
+                self._cancelled_id = download_id
+                if download_id != self._download_id:
+                    return
+            self._cancel.set()
 
     def _on_close(self):
         with self._lock:
@@ -1069,8 +1097,10 @@ class Desktop:
         return dict(size=readable(size.output) if size.output else None, exact=size.exact,
                     free=readable(free) if free is not None else None, issue=issue)
 
-    def download(self, request, settings):
-        with self._operation("download"):
+    def download(self, request, settings, download_id=None):
+        with self._operation("download", download_id):
+            if self._cancel.is_set():
+                return dict(success=False, error="Download cancelled")
             with self._lock:
                 info = self._media
                 if request != self._request or not info:
@@ -1096,7 +1126,8 @@ class Desktop:
                     warning = "\n".join(filter(None, (warning, monitor.issue)))
                 else:
                     error = monitor.issue
-            return dict(success=success, error=error, paths=paths, warning=warning)
+            return dict(success=success, error=error, paths=paths, warning=warning,
+                        stopped=success and self._cancel.is_set())
 
     def folder(self, action):
         folder = self._settings["output_directory"]
