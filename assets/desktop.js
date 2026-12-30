@@ -266,11 +266,19 @@ async function component(name) {
     checks();
   }
 }
+function revealLog() {
+  const panel = id("panel");
+  const smooth = matchMedia("(prefers-reduced-motion: no-preference)").matches;
+  const transitions = [panel,id("log")].flatMap(el => el.getAnimations());
+  Promise.all(transitions.map(t => t.finished)).then(() => {
+    if (!panel.hidden) panel.scrollIntoView({block:"nearest", behavior:smooth ? "smooth" : "instant"});
+  }, () => {}); // A second toggle interrupted the first.
+}
 function diagnostics(open, reveal) {
   id("panel").hidden = id("logactions").hidden = !open;
   id("diag").setAttribute("aria-expanded",open);
   q("#diag svg").style.transform = open ? "rotate(90deg)" : "";
-  if (open && reveal) id("panel").scrollIntoView({block:"nearest"});
+  if (open && reveal) revealLog();
 }
 function showHealth(data) {
   health = data;
@@ -414,18 +422,23 @@ window.addEventListener("pywebviewready", async () => {
   });
   resizeLog(prefs.diagnostics_height);
   click("expand", () => {
+    id("log").classList.add("expanding");
     resizeLog(id("expand").textContent === "Expand" ? Math.min(430,innerHeight * .56) : 151);
     rememberHeight();
-    id("panel").scrollIntoView({block:"nearest"});
+    revealLog();
   });
   const grip = id("grip");
   grip.onpointerdown = e => {
+    id("log").classList.remove("expanding");
     grip.setPointerCapture(e.pointerId);
     const start = e.clientY, height = id("log").offsetHeight;
     grip.onpointermove = move => resizeLog(height + move.clientY - start);
   };
   grip.onlostpointercapture = () => { grip.onpointermove = null; rememberHeight(); };
-  id("log").addEventListener("pointerdown", () => window.addEventListener("pointerup", rememberHeight, {once:true}));
+  id("log").addEventListener("pointerdown", () => {
+    id("log").classList.remove("expanding");
+    window.addEventListener("pointerup", rememberHeight, {once:true});
+  });
   click("copy", () => {
     const label = q("#copy").lastChild;
     label.textContent = copy(health.summary + "\n" + health.log) ? "Copied" : "Copy failed";

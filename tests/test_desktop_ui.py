@@ -116,6 +116,10 @@ class DesktopTests(unittest.TestCase):
                 evaluate("document.querySelector('#audio').click()")
                 self.assertEqual(evaluate(rects), video)
                 self.assertTrue(evaluate("document.querySelector('#ocrlabel').hidden"))
+                evaluate("document.querySelector('#video').click();document.querySelector('#audio').click()")
+                wait_for("!document.querySelector('.seg').getAnimations({subtree:true}).length")
+                self.assertEqual(evaluate(rects), video)
+                self.assertTrue(evaluate("document.querySelector('#audio').matches('[aria-pressed=true]')"))
                 evaluate("document.querySelector('#updates').click()")
                 self.assertTrue(evaluate("document.querySelector('#overlay').open"))
                 self.assertFalse(evaluate("document.querySelector('#install').hidden"))
@@ -127,9 +131,10 @@ class DesktopTests(unittest.TestCase):
                 wait_for("document.querySelector('#restore').hidden")
                 self.assertEqual(self.api._pending, "original")
                 evaluate("document.querySelector('#done').click();document.querySelector('#diag').click()")
+                wait_for("!document.querySelector('#panel').getAnimations().length")
                 before = evaluate("document.querySelector('#log').offsetHeight")
                 evaluate("document.querySelector('#expand').click()")
-                self.assertGreater(evaluate("document.querySelector('#log').offsetHeight"), before)
+                wait_for(f"document.querySelector('#log').offsetHeight > {before} && !document.querySelector('#log').getAnimations().length")
                 self.assertTrue(evaluate("""(()=>{
                     const log = document.querySelector('#log'), page = scrollY;
                     log.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true,cancelable:true}));
