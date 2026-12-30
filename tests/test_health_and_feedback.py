@@ -127,7 +127,7 @@ class HealthTests(unittest.TestCase):
 
     def test_outdated_instaloader_keeps_instagram_ready_with_update_notice(self):
         diagnostics = [
-            {**result, "status": "warn", "detail": "local 4.15.3, latest 4.16"}
+            {**result, "status": "info", "detail": "local 4.15.3, latest 4.16"}
             if result["label"] == "Instaloader update"
             else result
             for result in healthy_diagnostics()
@@ -147,7 +147,7 @@ class HealthTests(unittest.TestCase):
 
     def test_outdated_ytdlp_does_not_limit_any_provider(self):
         diagnostics = [
-            {**result, "status": "warn", "detail": "local 2026.08.19, latest 2026.11.23"}
+            {**result, "status": "info", "detail": "local 2026.08.19, latest 2026.11.23"}
             if result["label"] == "yt-dlp update"
             else result
             for result in healthy_diagnostics()

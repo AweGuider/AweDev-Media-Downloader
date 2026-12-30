@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>AweDev Media Downloader</title>
+<style>
+#awe-window{--ink:#192637;--sub:#536579;--line:#dce3eb;--edge:#c1cedb;--face:#fff;--base:#f3f6fa;--soft:#e9f1fb;--blue:#165d9f;--action:#155d9d;--good:#137249;--pad:24px;--gap:17px;font:14px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--ink);background:var(--base);min-height:100vh;position:relative;container-type:inline-size;text-align:left;color-scheme:inherit}
+#awe-window *{box-sizing:border-box}
+#awe-window [hidden]{display:none!important}
+#awe-window :is(h1,h2,h3,p){color:inherit;margin:0;font:inherit}
+#awe-window h1{font-size:19px;font-weight:650;letter-spacing:-.45px}
+#awe-window h2,#awe-window .label{font-weight:600;font-size:14px}
+#awe-window h3{font-size:16px;font-weight:600;letter-spacing:-.2px}
+#awe-window small,#awe-window .sub{font-size:12.5px;color:var(--sub)}
+#awe-window :is(button,input,select){font:inherit;color:inherit;margin:0}
+#awe-window :is(button,select,.field){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:5px 13px;border:1px solid var(--edge);border-radius:6px;background:var(--face);font-size:13px;font-weight:500;line-height:1.35;box-shadow:0 1px 1px #182f4710;white-space:nowrap}
+#awe-window button:enabled:hover{background:var(--soft);border-color:var(--blue)}
+#awe-window button:disabled{opacity:.52;cursor:default}
+#awe-window .flat{background:transparent;border-color:transparent;box-shadow:none;padding:4px 7px;min-height:30px}
+#awe-window .link{color:var(--blue);font-weight:600}
+#awe-window .primary{background:var(--action);color:#fff;border:1px solid #144c80;min-height:38px;padding:7px 21px;font-weight:600;font-size:14px}
+#awe-window .primary:enabled:hover{background:#104c84}
+#awe-window :is(button,label,select,summary){cursor:pointer}
+#awe-window svg:not(.art){width:17px;height:17px;flex-shrink:0;vertical-align:middle}
+#awe-window .row{display:flex;align-items:center;gap:9px;min-width:0}
+#awe-window .wrap{flex-wrap:wrap}
+#awe-window .grow{flex:1;min-width:0}
+#awe-window .end{margin-left:auto}
+#awe-window header{background:var(--face);border-bottom:1px solid var(--line);padding:15px var(--pad);gap:12px}
+#awe-window .logo{width:34px;height:34px;display:grid;place-items:center;background:linear-gradient(145deg,#428bcc,#124e8b);color:white;border-radius:9px;box-shadow:inset 0 1px 2px #ffffff42;flex:none}
+#awe-window .logo svg{width:23px;height:23px}
+#awe-window .count{background:var(--action);color:white;font-size:11px;font-weight:600;border-radius:20px;min-width:18px;line-height:18px}
+#awe-window .surface{margin:var(--gap) var(--pad) 0;background:var(--face);border:1px solid var(--line);border-radius:9px;box-shadow:0 2px 3px #1a365308}
+#awe-window .block{padding:var(--gap) 20px}
+#awe-window .block+.block,#awe-window .rule{border-top:1px solid var(--line)}
+#awe-window .field{flex:1;min-width:0;justify-content:flex-start;padding:0 5px 0 11px;font-size:14px;font-weight:400;gap:10px;box-shadow:inset 0 1px 2px #172a3c06}
+#awe-window .field:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+#awe-window .field input{width:0;min-width:0;flex:1;background:transparent;border:0;padding:7px 0;outline-offset:1px}
+#awe-window .field>svg{color:var(--sub)}
+#awe-window .preview{margin-top:15px;gap:17px}
+#awe-window .cover{width:164px;position:relative;flex-shrink:0;border-radius:6px;overflow:hidden;background:#1a455e}
+#awe-window .art{display:block;width:100%;height:auto}
+#awe-window .duration{position:absolute;right:5px;bottom:5px;color:white;background:#091621de;border-radius:3px;padding:1px 5px;font:600 11px/1.55 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+#awe-window .good{color:var(--good);display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600}
+#awe-window .meta{gap:8px;font-size:13px;color:var(--sub);margin-top:5px}
+#awe-window .sep{height:13px;width:1px;background:var(--edge)}
+#awe-window .settings{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+#awe-window .fieldtitle{margin-bottom:8px;display:block;font-weight:600}
+#awe-window .seg{display:flex;border-radius:6px;background:var(--base);border:1px solid var(--edge);padding:2px}
+#awe-window .seg button{flex:1;background:transparent;box-shadow:none;min-height:30px;border:1px solid transparent;color:var(--sub);padding:4px 8px}
+#awe-window .seg [aria-pressed=true]{color:var(--blue);font-weight:600;background:var(--face);border-color:var(--edge);box-shadow:0 1px 3px #0f2c481a}
+#awe-window select{width:100%;min-height:36px;font-size:14px;justify-content:start;padding-left:12px}
+#awe-window .options{margin-top:11px;gap:12px 22px}
+#awe-window label.check{display:inline-flex;align-items:center;min-height:27px;gap:8px;font-size:13px}
+#awe-window input[type=checkbox]{accent-color:var(--action);width:16px;height:16px;flex:none}
+#awe-window .go{background:color-mix(in srgb,var(--soft) 48%,var(--face));border-radius:0 0 9px 9px;padding:14px 20px}
+#awe-window .go .primary{min-width:165px}
+#awe-window .platforms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px;gap:4px}
+#awe-window .provider{justify-content:flex-start;gap:11px;text-align:left;white-space:normal;min-height:50px}
+#awe-window .provider svg{width:24px;height:24px;color:var(--good)}
+#awe-window .provider b{display:block;font-size:13.5px;font-weight:600}
+#awe-window .provider small{display:block;color:var(--good);font-size:12px;margin-top:2px}
+#awe-window .diaghead{padding:9px 14px;gap:6px}
+#awe-window .grip{width:100%;height:13px;display:grid;place-items:center;cursor:ns-resize;touch-action:none}
+#awe-window .grip:before{content:"";width:48px;height:4px;border-radius:6px;background:var(--edge)}
+#awe-window .log{overflow:auto;overscroll-behavior:contain;resize:vertical;min-height:80px;height:151px;max-height:430px;background:var(--base);border:1px solid var(--line);border-radius:5px;padding:8px 12px;font:12.5px/1.85 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}
+#awe-window footer{padding:12px var(--pad);font-size:12px;color:var(--sub)}
+#awe-window .modal{width:min(100%,560px);background:var(--face);border-radius:12px;box-shadow:0 16px 55px #0b1b353b,0 1px 4px #0b1b3526;border:1px solid var(--edge);overflow:hidden}
+#awe-window .modalhead{padding:19px 21px 14px}
+#awe-window .modalmain{padding:0 22px 18px}
+#awe-window .feature{background:color-mix(in srgb,var(--soft) 58%,var(--face));border:1px solid color-mix(in srgb,var(--blue) 25%,var(--line));border-radius:8px;padding:16px}
+#awe-window .feature .row+.row{margin-top:12px}
+#awe-window .tile{display:grid;place-items:center;width:34px;height:34px;border-radius:7px;background:var(--base);color:var(--blue);flex:none}
+#awe-window .feature .tile{background:var(--face)}
+#awe-window .feature h3{font-size:15px}
+#awe-window .component{padding:13px 0;gap:12px}
+#awe-window .component+.component{border-top:1px solid var(--line)}
+#awe-window .modalfoot{padding:12px 21px;background:var(--base);border-top:1px solid var(--line)}
+#awe-window .note{padding:8px 0;color:var(--sub);font-size:13px}
+#awe-window .extra{margin:9px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+#awe-window .progressline{height:5px;background:var(--edge);border-radius:4px;overflow:hidden;margin-top:8px}
+#awe-window .progressline div{height:100%;background:var(--blue);transition:width .15s}
+#awe-window .turn{transform:rotate(180deg)}
+@container (max-width:680px){
+#awe-window{font-size:13px}
+#awe-window .block,#awe-window .go{padding:13px}
+#awe-window .surface{margin:12px 10px 0}
+#awe-window header{padding:12px}
+#awe-window h1{font-size:16px}
+#awe-window .settings{gap:12px}
+#awe-window .cover{width:130px}
+#awe-window .provider{gap:6px;padding:3px}
+#awe-window .provider svg{width:19px;height:19px}
+#awe-window .version{display:none}
+#awe-window .options{gap:8px 12px}
+}
+@container (max-width:550px){
+#awe-window .platforms{grid-template-columns:1fr 1fr}
+#awe-window .settings{grid-template-columns:1fr}
+#awe-window header .end{margin:0}
+#awe-window .brand{width:100%}
+#awe-window .field{flex:1 0 100%}
+#awe-window .cover{width:106px}
+#awe-window .preview{gap:10px}
+#awe-window .preview h3{font-size:14px}
+#awe-window .go .primary{width:100%}
+#awe-window .modalmain,#awe-window .modalhead,#awe-window .modalfoot{padding:12px}
+#awe-window .component .tile{display:none}
+#awe-window .feature{padding:11px}
+#awe-window .meta .sep{display:none}
+#awe-window .component .grow{min-width:120px}
+#awe-window .diaghead .sub{width:100%;order:4}
+#awe-window .sub{font-size:12px}
+}
+
+body{margin:0;background:#f3f6fa}
+html{scrollbar-gutter:stable both-edges;scrollbar-width:thin}
+html:has(dialog[open]){overflow:hidden}
+#awe-window .workspace{max-width:980px;margin:auto}
+#awe-window .field input:focus{outline:none}
+#awe-window :is(button,select,summary,input[type=checkbox]):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#awe-window .label,#awe-window h3,#summary,#log,#hint,.sub{overflow-wrap:anywhere}
+#awe-window #summary{white-space:pre-line}
+#awe-window #hint{color:#a12727}
+#awe-window .seg button{flex:1 0 0;width:50%}
+#awe-window #format{height:36px;font-size:14px}
+#awe-window #folder{text-overflow:ellipsis}
+#awe-window .fieldtitle{line-height:20px}
+#awe-window .seg{height:36px}
+#awe-window .go{min-height:67px}
+#awe-window .options{min-height:30px}
+@container (min-width:551px) and (max-width:640px){
+  #awe-window header{gap:5px}
+  #awe-window header button{padding-inline:6px}
+  #awe-window .brand{gap:5px}
+  #awe-window .options{gap:5px}
+}
+#awe-window #download{background:#147849;border-color:#09633b;min-width:175px}
+#awe-window #download:enabled:hover{background:#09633b}
+#awe-window #download:disabled{background:#dcece3;color:#406150;border-color:#cddfd6;opacity:1}
+#awe-window #download.cancel{background:#a03831;border-color:#8c302b}
+#awe-window #dltrack div{background:var(--good)}
+#awe-window #support{color:white;background:#965b2c;border-color:#804517;padding:6px 12px;font-weight:600}
+#awe-window #support:hover{background:#7d461e}
+#awe-window #support svg{color:#fff3dc}
+#awe-window .provider{--good:#147a47}
+#awe-window [data-state=warn]{--good:#925500}
+#awe-window [data-state=fail]{--good:#ad2732}
+#awe-window :is([data-state=unknown],[data-state=checking]){--good:#586a80}
+#awe-window .provider small,.state{color:var(--good)}
+#awe-window .modal{padding:0;color:var(--ink);max-height:calc(100vh - 26px);max-width:calc(100vw - 24px)}
+#awe-window .modal[open]{display:flex;flex-direction:column}
+#awe-window .modal::backdrop{background:#0e213b57;backdrop-filter:blur(2px)}
+#awe-window .modalmain{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#awe-window .modalhead,#awe-window .modalfoot{flex-shrink:0}
+#awe-window .service{display:grid;grid-template-columns:100px 94px 1fr;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+#awe-window #log{max-height:min(600px,65vh);outline-offset:2px}
+#awe-window #noticeText{white-space:pre-line;overflow-wrap:anywhere}
+#awe-window summary{width:fit-content}
+#awe-window .component .sub{margin-top:3px}
+#awe-window .feature .sub{white-space:pre-line}
+#awe-window .duration:empty{display:none}
+#awe-window .art{max-height:135px;object-fit:contain}
+#awe-window .go .label{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#awe-window .go .grow{min-width:160px}
+@media(max-width:620px){#awe-window .service{grid-template-columns:1fr 1fr;gap:6px}.service div:last-child{grid-column:span 2}}
+</style></head>
+<body>
+<div id="awe-window">
+<div class="workspace" inert>
+<header class="row wrap">
+ <div class="row brand"><span class="logo"><i data-lucide="download"></i></span><h1>AweDev Media Downloader</h1><small class="version"></small></div>
+ <button class="end" id="updates"><i data-lucide="refresh-cw"></i>Updates &amp; Components <span class="count" hidden></span></button>
+ <button class="flat" id="about" aria-label="About AweDev" data-tooltip="About AweDev"><i data-lucide="info"></i></button>
+</header>
+<main class="surface">
+ <div class="block">
+  <div class="row" style="margin-bottom:6px"><label for="media" class="label">Media URL</label><button id="sample" class="link flat end">Try example</button></div>
+  <div class="row wrap">
+   <div class="field"><i data-lucide="link-2"></i><input id="media"  placeholder="Paste a public media link"><button class="flat" id="clear" aria-label="Clear link"><i data-lucide="x"></i></button></div>
+   <button id="paste"><i data-lucide="clipboard"></i>Paste</button><button id="check">Check link</button>
+  </div>
+  <div class="row preview" id="preview" hidden>
+   <div class="cover">
+    <img class="art" alt="">
+    <span class="duration"></span>
+   </div>
+   <div class="grow"><h3></h3><div class="row wrap meta"></div><div class="good" style="margin-top:8px"><i data-lucide="circle-check"></i>Ready to download</div></div>
+  </div>
+  <div id="hint" class="note" role="status" hidden></div>
+ </div>
+ <div class="block">
+  <div class="settings">
+   <div><span class="fieldtitle">Download as</span><div class="seg" role="group" aria-label="Download as"><button id="video" aria-pressed="false"><i data-lucide="video"></i>Video</button><button id="audio" aria-pressed="true"><i data-lucide="music-2"></i>Audio</button></div></div>
+   <div><label class="fieldtitle" id="formatlabel" for="format">Audio format</label><select id="format"></select></div>
+  </div>
+  <div class="row wrap options"><label class="check"><input type="checkbox" id="transcript">Create transcript</label><label class="check" id="ocrlabel" hidden><input id="ocr" type="checkbox">Extract visible text</label><button class="flat link end" id="more" aria-expanded="false">More options <i data-lucide="chevron-down"></i></button></div>
+  <div class="row wrap extra" id="extras" hidden><label class="check"><input id="preserve_upload_date" type="checkbox">Preserve upload date</label><label class="check"><input id="delete_temp_files" type="checkbox">Delete temporary files</label><label class="check"><input id="group_multi_item" type="checkbox">Group multi-item downloads</label></div>
+ </div>
+ <div class="block">
+  <label for="folder" class="fieldtitle">Save to</label>
+  <div class="row wrap"><div class="field"><i data-lucide="folder"></i><input id="folder"  readonly></div><button id="browse">Browse…</button><button id="open" aria-label="Open folder" data-tooltip="Open folder"><i data-lucide="folder-open"></i></button></div>
+  <div class="row wrap" style="margin-top:7px"><label class="check"><input id="open_folder_after_download" type="checkbox">Open folder after download</label><button class="flat link end" id="reset">Use Downloads</button></div>
+ </div>
+ <div class="row go rule wrap"><div class="grow" aria-live="polite"><div id="filename" class="label">Waiting for a link</div><div class="sub" id="summary">Check a media URL to enable download.</div><div class="progressline" id="dltrack" hidden><div style="width:0%"></div></div></div><button class="primary" id="download" disabled><i data-lucide="download"></i><span>Download</span></button></div>
+</main>
+<section class="surface">
+ <div class="block" style="padding-block:12px"><div class="row wrap"><h2>Media support</h2><small class="end" id="last">Checking…</small><button class="flat link" id="retry"><i data-lucide="refresh-cw"></i>Retry checks</button></div>
+ <div class="platforms">
+  <button class="flat provider" data-state="checking"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M5 4h14q4 0 4 4v8q0 4-4 4H5q-4 0-4-4V8q0-4 4-4m5 4v8l7-4z"/></svg><span><b>YouTube</b><small>Checking…</small></span></button>
+  <button class="flat provider" data-state="checking"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.3"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="17.6" cy="6.5" r=".4"/></svg><span><b>Instagram</b><small>Checking…</small></span></button>
+  <button class="flat provider" data-state="checking"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M22.8 12A10.8 10.8 0 1 0 10 22.64v-7.5H7.2V12H10V9.5c0-3 1.8-4.6 4.5-4.6l2.7.3V8h-1.6c-1.5 0-2 .9-2 2v2H17l-.5 3.14h-2.9v7.53A10.8 10.8 0 0 0 22.8 12"/></svg><span><b>Facebook</b><small>Checking…</small></span></button>
+  <button class="flat provider" data-state="checking"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 1h3.8q.4 5 5.2 5.2V10q-3.1 0-5.3-1.7v7.5A7 7 0 1 1 10 9v4a3 3 0 1 0 3 3z"/></svg><span><b>TikTok</b><small>Checking…</small></span></button>
+ </div></div>
+ <div class="row wrap rule diaghead"><button id="diag" class="flat" aria-expanded="false"><i data-lucide="chevron-right"></i><b>Diagnostics</b></button><span class="sub" id="health">Checking…</span><div class="end row" id="logactions" hidden><button class="flat link" id="expand">Expand</button><button id="copy" class="flat link"><i data-lucide="copy"></i>Copy</button></div></div>
+ <div id="panel" style="padding:0 15px 14px" hidden><div class="grip" id="grip" data-tooltip="Drag to resize"></div><div tabindex="0" class="log" id="log" aria-label="Diagnostic results" role="region"></div></div>
+</section>
+<footer class="row wrap"><span id="footstatus">AweDev Media Downloader</span><button class="end flat" id="support"><i data-lucide="coffee"></i>Buy a Cappuccino</button></footer>
+</div>
+<dialog class="modal" id="overlay" aria-labelledby="modalname">
+  <div class="row modalhead"><h1 id="modalname">Updates &amp; Components</h1><button id="close" class="flat end" aria-label="Close dialog"><i data-lucide="x"></i></button></div>
+  <div class="modalmain">
+   <div id="updateview">
+    <div class="feature">
+     <div class="row"><span class="tile"><i data-lucide="refresh-cw"></i></span><div class="grow"><h3>Download engine</h3><div class="sub" id="installed"></div></div></div>
+     <div class="row wrap"><div class="grow" style="min-width:130px"><div class="label link" id="engineState" aria-live="polite">Checking…</div><div class="sub" id="nextversion"></div></div><button class="primary" id="install" hidden>Update engine</button></div>
+     <button id="restore" hidden>Restore original engine</button>
+     <div class="note" style="padding-bottom:0" id="safe">Includes the matching JavaScript helper and certificate bundle. Restart after updating. You can restore the original engine.</div>
+     <details style="margin-top:10px"><summary class="link" style="font-size:13px">Package details</summary><div class="sub" style="margin-top:6px"></div></details>
+    </div>
+    <h2 style="margin:20px 0 1px">Optional components</h2>
+    <div class="row wrap component"><div class="tile"><i data-lucide="scan-text"></i></div><div class="grow"><div class="label">Visible text extraction</div><div class="sub"></div></div><button class="manage">Manage</button></div>
+    <div class="row wrap component"><div class="tile"><i data-lucide="audio-lines"></i></div><div class="grow"><div class="label">Speech transcription</div><div class="sub"></div></div><button class="manage">Manage</button></div>
+       </div>
+   <div id="other" hidden>
+    <p class="note" id="version"></p><div id="services"></div>
+    <p class="note">Readiness is checked in the background using representative public media.</p>
+    <div class="row wrap"><button id="project">About Project</button><button id="issues">Report issue</button><button id="author">About AweDev</button></div>
+   </div>
+  </div>
+  <div class="modalfoot row wrap"><button class="flat link" id="checknow"><i data-lucide="refresh-cw"></i><span>Check for updates</span></button><button class="end" id="done">Close</button></div>
+</dialog>
+<dialog class="modal" id="notice" aria-labelledby="noticeTitle">
+ <div class="modalhead"><h1 id="noticeTitle"></h1></div>
+ <div id="noticeText" class="modalmain"></div>
+ <form method="dialog" class="modalfoot row"><button id="dismiss" class="end" value="cancel">Cancel</button><button class="primary" id="accept" value="ok">OK</button></form>
+</dialog>
+</div>
+<script>/* desktop.js */</script>
+</body></html>

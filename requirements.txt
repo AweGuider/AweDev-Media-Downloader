@@ -2,3 +2,5 @@ yt-dlp[default,curl-cffi]>=2026.8.19
 yt-dlp-ejs>=0.8.0
 instaloader>=4.16
 Pillow>=11.0.0
+packaging>=24.2
+pywebview>=6.2.1,<7

@@ -117,10 +117,10 @@ for /f %%I in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HH-m
 set "LOG_FILE=%LOG_DIR%\app-!LOG_TIMESTAMP!.txt"
 
 echo Checking Python build prerequisites...
-python -c "import tkinter as tk; tk.Tcl(); import curl_cffi; import instaloader; import yt_dlp; import yt_dlp_ejs; import PIL; import PyInstaller" >> "!LOG_FILE!" 2>&1
+python -c "import webview, clr, curl_cffi, instaloader, yt_dlp, yt_dlp_ejs, PIL, PyInstaller" >> "!LOG_FILE!" 2>&1
 if errorlevel 1 (
     echo Python build prerequisite check failed. Check !LOG_FILE! for details.
-    echo Repair Python Tcl/Tk support or use a Python installation with working Tkinter, then rerun this script.
+    echo Install requirements-build.txt and verify the Microsoft Edge WebView2 Runtime, then rerun this script.
     pause
     exit /b 1
 )
@@ -176,6 +176,13 @@ python -m PyInstaller ^
     --collect-all curl_cffi ^
     --copy-metadata yt-dlp ^
     --copy-metadata yt-dlp-ejs ^
+    --copy-metadata brotli ^
+    --copy-metadata certifi ^
+    --copy-metadata mutagen ^
+    --copy-metadata pycryptodomex ^
+    --copy-metadata requests ^
+    --copy-metadata urllib3 ^
+    --copy-metadata websockets ^
     --copy-metadata instaloader ^
     --copy-metadata curl-cffi ^
     "%PROJECT_ROOT%\%SOURCE%" >> "!LOG_FILE!" 2>&1

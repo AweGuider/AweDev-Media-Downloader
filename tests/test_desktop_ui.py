@@ -1,0 +1,152 @@
+import os
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from media_downloader.models import DownloadCapabilities, MediaBundle, MediaItem, MediaType, Provider
+
+
+class DesktopTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        profile = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(profile.cleanup)
+        env = patch.dict(os.environ, dict.fromkeys(("APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME"), profile.name))
+        env.start()
+        cls.addClassCleanup(env.stop)
+        import downloader
+        cls.app = downloader
+
+    def setUp(self):
+        self.api = self.app.Desktop()
+        self.video = MediaBundle(
+            Provider.YOUTUBE, "https://example.com/song", "Song",
+            items=(MediaItem("1", MediaType.VIDEO, "Song", resolutions=("1080p", "720p")),),
+            capabilities=DownloadCapabilities(audio_extraction=True, quality_selection=True, transcription=True),
+        )
+
+    def test_audio_job_progress_and_cancel(self):
+        def fake_download(job, cancel, report):
+            self.assertTrue(job["is_audio_only"])
+            self.assertEqual(job["audio_format"], "wav")
+            self.assertFalse(job["extract_visible_text"])
+            hook = self.app.make_progress_hook(cancel, report)
+            hook({"status": "downloading", "_percent_str": "23.5%"})
+            self.assertIn("23.5%", self.api.progress())
+            self.api.cancel()
+            with self.assertRaises(self.app.DownloadCancelled):
+                hook({"status": "downloading"})
+            return False, "Download cancelled", None, None
+
+        with patch.object(self.app.media_service, "inspect", return_value=self.video), \
+                patch.object(self.app, "download_video", fake_download), \
+                patch.object(self.app.ocr_component_manager, "is_installed", return_value=True):
+            self.api.inspect(self.video.source_url, 1)
+            result = self.api.download(1, dict(audio_only=True, audio_format="WAV", extract_visible_text=True))
+            self.assertEqual(result["error"], "Download cancelled")
+            self.assertEqual(self.app.load_settings()["audio_format"], "WAV")
+            self.assertIsNone(self.api._job)
+
+    def test_carousel_and_stale_checks(self):
+        bundle = MediaBundle(Provider.INSTAGRAM, "https://example.com/post", "Post",
+                             items=tuple(MediaItem(str(i), MediaType.IMAGE, "Photo") for i in range(3)),
+                             capabilities=DownloadCapabilities(multi_item=True))
+        with patch.object(self.app.media_service, "inspect", return_value=bundle):
+            info = self.api.inspect(bundle.source_url, 2)
+            self.assertFalse(info["audio"])
+            self.assertFalse(info["transcript"])
+            self.assertEqual(info["count"], 3)
+            self.assertIsNone(self.api.inspect(self.video.source_url, 1))
+            with self.assertRaises(ValueError):
+                self.api.download(1, {})
+
+    def test_engine_update_and_restore(self):
+        with patch.object(self.app, "engine_store") as store:
+            store.base = "2026.1.1"
+            target = "2099.1.1"
+            self.api._results = [dict(status="info", label="yt-dlp update", latest=target, detail="available")]
+            with self.assertRaises(ValueError):
+                self.api.engine("2099.2.1")
+            self.api.engine(target)
+            store.install.assert_called_once()
+            self.assertEqual(self.api.health()["pending"], target)
+            self.api.engine("original")
+            store.rollback.assert_called_once()
+            self.assertEqual(self.api.health()["pending"], "original")
+
+    def test_component_install_remove_and_busy_state(self):
+        manager = self.app.ocr_component_manager
+        with patch.object(manager, "install") as install, patch.object(manager, "remove") as remove, \
+                patch.object(manager, "is_installed", return_value=True):
+            with self.api._operation("download"):
+                with self.assertRaises(RuntimeError):
+                    self.api.component("ocr", True)
+            self.api.component("ocr", False)
+            install.assert_called_once()
+            self.assertTrue(self.app.load_settings()["extract_visible_text"])
+            self.api.component("ocr", True)
+            remove.assert_called_once()
+            self.assertFalse(self.app.load_settings()["extract_visible_text"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows WebView2 integration")
+    def test_rendered_desktop(self):
+        app = self.app
+        window = app.create_desktop(self.api)
+        errors = []
+        evaluate = window.evaluate_js
+
+        def wait_for(expression):
+            for _ in range(60):
+                if evaluate(expression):
+                    return
+                time.sleep(.1)
+            self.fail(expression)
+
+        def verify():
+            try:
+                self.assertTrue(window.events.loaded.wait(10))
+                wait_for("document.querySelector('#folder')?.value && !document.querySelector('#retry').disabled")
+                self.assertEqual(evaluate("document.querySelector('#download').innerText.trim()"), "Download")
+                evaluate("document.querySelector('#sample').click()")
+                wait_for("!document.querySelector('#preview').hidden")
+                rects = "['video','audio','format','download'].map(k=>{const b=document.getElementById(k);return [b.offsetLeft,b.offsetWidth]})"
+                video = evaluate(rects)
+                evaluate("document.querySelector('#audio').click()")
+                self.assertEqual(evaluate(rects), video)
+                self.assertTrue(evaluate("document.querySelector('#ocrlabel').hidden"))
+                evaluate("document.querySelector('#updates').click()")
+                self.assertTrue(evaluate("document.querySelector('#overlay').open"))
+                self.assertFalse(evaluate("document.querySelector('#install').hidden"))
+                evaluate("document.querySelector('#install').click()")
+                self.assertTrue(evaluate("document.querySelector('#notice').open"))
+                evaluate("document.querySelector('#accept').click()")
+                wait_for("document.querySelector('#engineState').textContent === 'Restart required'")
+                evaluate("document.querySelector('#restore').click();document.querySelector('#accept').click()")
+                wait_for("document.querySelector('#restore').hidden")
+                self.assertEqual(self.api._pending, "original")
+                evaluate("document.querySelector('#done').click();document.querySelector('#diag').click()")
+                before = evaluate("document.querySelector('#log').offsetHeight")
+                evaluate("document.querySelector('#expand').click()")
+                self.assertGreater(evaluate("document.querySelector('#log').offsetHeight"), before)
+                self.assertTrue(evaluate("""(()=>{
+                    const log = document.querySelector('#log'), page = scrollY;
+                    log.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true,cancelable:true}));
+                    return log.scrollTop > 0 && page === scrollY;
+                })()"""))
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                window.destroy()
+
+        results = [app.diagnostic("pass", str(idx), "ready") for idx in range(40)]
+        results.append(dict(status="info", label="yt-dlp update", latest="2099.1.1", detail="available"))
+        with patch.object(app.engine_store, "install"), patch.object(app.engine_store, "rollback"), \
+                patch.object(app, "run_startup_diagnostics", return_value=results), \
+                patch.object(app, "run_provider_health_probe", side_effect=lambda mode: app.diagnostic("pass", mode.probe_check, "ok")), \
+                patch.object(app.media_service, "inspect", return_value=self.video):
+            app.webview.start(verify, gui="edgechromium", icon=app.app_resource_path("assets", "app.ico"),
+                              storage_path=os.path.join(os.environ["LOCALAPPDATA"], "WebView"))
+        if errors:
+            raise errors[0]
