@@ -225,6 +225,7 @@ html:has(dialog[open]){overflow:hidden}
     <span class="duration"></span>
    </div>
    <div class="grow"><h3></h3><div class="row wrap meta"></div>
+    <div class="sub" style="margin-top:5px" id="timeFallback" role="status" hidden>Upload time unavailable. Files will use download time.</div>
     <div class="row wrap" style="margin-top:8px">
      <span id="size" role="status"></span>
      <div class="good"><i data-lucide="circle-check"></i>Ready to download</div>
@@ -239,7 +240,7 @@ html:has(dialog[open]){overflow:hidden}
    <div><label class="fieldtitle" id="formatlabel" for="format">Audio format</label><select id="format"></select></div>
   </div>
   <div class="row wrap options"><label class="check"><input type="checkbox" id="transcript">Create transcript</label><label class="check" id="ocrlabel" hidden><input id="ocr" type="checkbox">Extract visible text</label><button class="flat link end" id="more" aria-expanded="false">More options <i data-lucide="chevron-down"></i></button></div>
-  <div class="row wrap extra" id="extras" hidden><label class="check"><input id="preserve_upload_date" type="checkbox">Preserve upload date</label><label class="check"><input id="delete_temp_files" type="checkbox">Delete temporary files</label><label class="check"><input id="group_multi_item" type="checkbox">Group multi-item downloads</label></div>
+  <div class="row wrap extra" id="extras" hidden><label class="check"><input id="preserve_upload_date" type="checkbox">Preserve upload date and time</label><label class="check"><input id="delete_temp_files" type="checkbox">Delete temporary files</label><label class="check"><input id="group_multi_item" type="checkbox">Group multi-item downloads</label></div>
  </div>
  <div class="block">
   <div class="row" style="margin-bottom:8px"><label for="folder" class="label">Save to</label><span id="free" class="sub end"></span></div>

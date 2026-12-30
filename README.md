@@ -9,7 +9,7 @@
 - Optionally keep every item from a multi-item post together in one folder.
 - Save the original post caption or description as a UTF-8 text file when it is available.
 - Download audio-only files as MP3, WAV, AAC, or FLAC.
-- Preview the checked media's thumbnail, title, creator, contents, and upload date before downloading.
+- Preview the thumbnail, title, creator, contents and upload time in your local time zone when available.
 - See the selected format's size beside the preview and free space above the destination.
 - See color-coded platform readiness from background checks of representative public media at startup.
 - Choose best available quality or a quality at or below the selected resolution.
@@ -141,6 +141,12 @@ build_transcription_component.bat
 ```
 
 The builder packages and self-tests the worker, `whisper.cpp`, models, and notices; writes its ZIP and checksum under `release\components\transcription\<version>\`; and can generate `assets\transcription-component.json` for a version-specific GitHub release. Upload that exact ZIP before building the main application.
+
+## File dates
+
+Under **More options**, **Preserve upload date and time** uses the source timestamp for Date modified and, on Windows, Date created. Windows displays that instant in your current time zone. Media, carousel items, descriptions, OCR files and transcripts share the same timestamp.
+
+Turn this off to use download completion time. If the source provides only a date or no timestamp, the preview explains that download time will be used. Existing downloads stay unchanged.
 
 ## File size and free space
 

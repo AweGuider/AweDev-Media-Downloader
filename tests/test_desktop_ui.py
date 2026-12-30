@@ -3,6 +3,8 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from media_downloader.models import DownloadCapabilities, MediaBundle, MediaItem, MediaType, Provider
@@ -57,6 +59,26 @@ class DesktopTests(unittest.TestCase):
             with patch.object(self.app, "check_space", return_value=(0, "Not enough space")):
                 self.assertEqual(self.api.download(1, {})["error"], "Not enough space")
             job.assert_not_called()
+
+    def test_generated_sidecars_follow_media_timestamp(self):
+        with tempfile.TemporaryDirectory() as root:
+            media, ocr, transcript = (Path(root) / name for name in ("film.mp4", "film.ocr.txt", "film.transcript.txt"))
+            for path in (media, ocr, transcript):
+                path.touch()
+            stamp = 1616645667
+            result = SimpleNamespace(files=(media,), file_timestamp=stamp, timestamp_warnings=(), transcript_sources=())
+            text = SimpleNamespace(outputs=(transcript,), warnings=())
+            with patch.object(self.app.media_service, "inspect", return_value=self.video), \
+                    patch.object(self.app.media_service, "download", return_value=result), \
+                    patch.object(self.app.ocr_component_manager, "is_installed", return_value=True), \
+                    patch.object(self.app.transcription_component_manager, "is_installed", return_value=True), \
+                    patch.object(self.app, "extract_visible_text", return_value=(ocr,)), \
+                    patch.object(self.app, "create_transcripts", return_value=text):
+                self.api.inspect(self.video.source_url, 1)
+                response = self.api.download(1, dict(create_transcript=True, extract_visible_text=True))
+                self.assertTrue(response["success"], response)
+                self.assertIsNone(response["warning"])
+                self.assertEqual([p.stat().st_mtime for p in (ocr, transcript)], [stamp, stamp])
 
     def test_carousel_and_stale_checks(self):
         bundle = MediaBundle(Provider.INSTAGRAM, "https://example.com/post", "Post",
@@ -120,6 +142,9 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(evaluate("document.querySelector('#download').innerText.trim()"), "Download")
                 evaluate("document.querySelector('#sample').click()")
                 wait_for("!document.querySelector('#preview').hidden")
+                self.assertFalse(evaluate("document.querySelector('#timeFallback').hidden"))
+                evaluate("document.querySelector('#preserve_upload_date').click()")
+                self.assertTrue(evaluate("document.querySelector('#timeFallback').hidden"))
                 rects = "['video','audio','format','download'].map(k=>{const b=document.getElementById(k);return [b.offsetLeft,b.offsetWidth]})"
                 video = evaluate(rects)
                 evaluate("document.querySelector('#audio').click()")

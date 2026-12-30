@@ -1,9 +1,9 @@
 import ctypes
 import os
-import platform
+import time
 import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .storage import check_move
@@ -94,47 +94,45 @@ def move_downloads(
     return tuple(destinations)
 
 
-def upload_date_to_timestamp(upload_date: str | None) -> float | None:
-    if not upload_date:
-        return None
+def valid_timestamp(value):
     try:
-        return datetime.strptime(upload_date, "%Y%m%d").timestamp()
-    except ValueError:
+        seconds = float(value)
+        datetime.fromtimestamp(seconds, timezone.utc)
+    except (ValueError, TypeError, OverflowError, OSError):
         return None
+    return seconds if seconds > 0 else None
 
 
-def preserve_date_created(path: Path, created_time: float):
-    if platform.system() != "Windows":
-        return
-
-    handle = ctypes.windll.kernel32.CreateFileW(
-        str(path), 256, 0, None, 3, 128, None,
-    )
-    if handle == -1:
-        return
-
+def _set_creation_time(path, timestamp):
+    # Use a pointer-sized Windows handle. Leave last access and last write alone.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    handle = kernel.CreateFileW(str(path), 0x100, 7, None, 3, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    handle = ctypes.c_void_p(handle)
     try:
-        windows_epoch = 11644473600
-        timestamp = int((created_time + windows_epoch) * 10_000_000)
-        file_time = ctypes.c_longlong(timestamp)
-        ctypes.windll.kernel32.SetFileTime(
-            handle,
-            ctypes.byref(file_time),
-            ctypes.byref(file_time),
-            ctypes.byref(file_time),
-        )
+        ticks = ctypes.c_int64(round(timestamp * 10_000_000) + 116444736000000000)
+        if not kernel.SetFileTime(handle, ctypes.byref(ticks), None, None):
+            raise ctypes.WinError(ctypes.get_last_error())
     finally:
-        ctypes.windll.kernel32.CloseHandle(handle)
+        kernel.CloseHandle(handle)
 
 
-def finalize_downloads(paths: tuple[Path, ...], upload_date: str | None, preserve_upload_date: bool):
-    if not preserve_upload_date:
-        return
-
-    timestamp = upload_date_to_timestamp(upload_date)
-    if timestamp is None:
-        return
-
+def apply_file_times(paths, timestamp):
+    warnings = []
     for path in paths:
-        os.utime(path, (timestamp, timestamp))
-        preserve_date_created(path, timestamp)
+        try:
+            os.utime(path, ns=(path.stat().st_atime_ns, round(timestamp * 1_000_000_000)))
+            if os.name == "nt":
+                _set_creation_time(path, timestamp)
+        except (OSError, OverflowError, ValueError) as error:
+            warnings.append(f"Could not set file times for {path.name}: {error}")
+    return tuple(warnings)
+
+
+def finalize_downloads(paths, bundle, options):
+    timestamp = bundle.upload_timestamp if options.preserve_upload_date else None
+    if timestamp is None:
+        timestamp = time.time()
+    return timestamp, apply_file_times(paths, timestamp)

@@ -53,6 +53,7 @@ from media_downloader.health import (
 )
 from media_downloader.url_feedback import user_facing_media_error
 from media_downloader.storage import SpaceMonitor, check_space, estimate, readable
+from media_downloader.files import apply_file_times
 from media_downloader.ocr_component import (
     OcrComponentCancelled,
     OcrComponentManager,
@@ -640,7 +641,11 @@ def format_duration(duration_seconds):
 
     return f"Length: {' '.join(duration_parts)}"
 
-def format_upload_date(upload_date):
+def format_upload_date(upload_date, timestamp=None):
+    if timestamp is not None:
+        local = datetime.fromtimestamp(timestamp).astimezone()
+        offset = local.strftime("%z")
+        return f"{local:%Y-%m-%d, %H:%M:%S} (UTC{offset[:3]}:{offset[3:]})"
     if not upload_date:
         return ""
 
@@ -741,7 +746,7 @@ def build_media_info(bundle):
             reverse=True,
         ) or (["Highest Available"] if bundle.capabilities.quality_selection else ["Original"]),
         "upload_date": upload_date,
-        "upload_date_text": format_upload_date(upload_date),
+        "upload_date_text": format_upload_date(upload_date, bundle.upload_timestamp),
         "status_text": format_live_status({"live_status": bundle.live_status}),
         "provider": bundle.provider.value,
         "media_type": bundle.media_type.value,
@@ -802,7 +807,7 @@ def download_video(download_settings, cancel_event, queue_status):
         )
         result = media_service.download(bundle, options, cancel_event, make_progress_hook(cancel_event, queue_status))
         output_files = tuple(result.files)
-        warning_messages = []
+        warning_messages = list(result.timestamp_warnings)
         if download_settings.get("extract_visible_text"):
             queue_status("Extracting visible text...")
             try:
@@ -845,6 +850,9 @@ def download_video(download_settings, cancel_event, queue_status):
                         source_path.unlink(missing_ok=True)
                     except OSError:
                         pass
+        if result.file_timestamp is not None:
+            sidecars = output_files[len(result.files):]
+            warning_messages.extend(apply_file_times(sidecars, result.file_timestamp))
         warning_message = "\n".join(warning_messages) or None
         return True, None, tuple(str(path) for path in output_files), warning_message
 
@@ -982,6 +990,7 @@ class Desktop:
             self._media = info
         caps = info["capabilities"]
         return dict(title=info["title"], details=format_preview_details(info),
+                    hasUploadTime=info["bundle"].upload_timestamp is not None,
                     duration=info["duration_text"].removeprefix("Length: "),
                     image=thumbnail(info["thumbnail_bytes"]), resolutions=info["resolutions"],
                     count=info["item_count"], audio=caps.audio_extraction, quality=caps.quality_selection,

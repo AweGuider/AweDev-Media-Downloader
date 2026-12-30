@@ -8,7 +8,7 @@ import yt_dlp
 from .base import MediaAdapter, ProgressHook
 from ..errors import DownloadCancelled
 from ..storage import estimate, space_issue
-from ..files import finalize_downloads, media_output_stem, move_downloads, write_description_sidecar
+from ..files import finalize_downloads, media_output_stem, move_downloads, valid_timestamp, write_description_sidecar
 from ..models import (
     DownloadCapabilities,
     DownloadOptions,
@@ -110,6 +110,7 @@ class YtDlpVideoAdapter(MediaAdapter):
             ),
             creator=info.get("channel") or info.get("uploader") or "",
             upload_date=info.get("upload_date") or items[0].upload_date,
+            upload_timestamp=valid_timestamp(info.get("timestamp")) or valid_timestamp(item_infos[0].get("timestamp")),
             duration=info.get("duration") if info.get("duration") is not None else items[0].duration,
             thumbnail_url=_best_thumbnail_url(info) or items[0].thumbnail_url,
             live_status="is_live" if info.get("is_live") else info.get("live_status"),
@@ -214,13 +215,15 @@ class YtDlpVideoAdapter(MediaAdapter):
             write_description_sidecar(staging_directory, title, bundle.description)
             group_name = title if options.group_multi_item and len(bundle.items) > 1 else None
             files = move_downloads(staging_directory, options.output_directory, group_name)
-            finalize_downloads(files, bundle.upload_date, options.preserve_upload_date)
+            timestamp, warnings = finalize_downloads(files, bundle, options)
             transcript_sources = tuple(
                 path for path in files if path.suffix.lower() in {".srt", ".vtt"}
             )
             return DownloadResult(
                 files=tuple(path for path in files if path not in transcript_sources),
                 transcript_sources=transcript_sources,
+                file_timestamp=timestamp,
+                timestamp_warnings=warnings,
             )
         finally:
             if options.cleanup_enabled:

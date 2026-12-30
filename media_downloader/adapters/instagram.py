@@ -10,7 +10,7 @@ import yt_dlp
 from .base import MediaAdapter
 from .ytdlp_video import YtDlpVideoAdapter
 from ..errors import DownloadCancelled
-from ..files import finalize_downloads, move_downloads, sanitize_filename, write_description_sidecar
+from ..files import finalize_downloads, move_downloads, sanitize_filename, valid_timestamp, write_description_sidecar
 from ..models import (
     DownloadCapabilities,
     DownloadOptions,
@@ -86,6 +86,7 @@ class InstagramAdapter(MediaAdapter):
             sizes = fallback["sizes"]
             item_media = fallback["items"]
             upload_date = fallback["upload_date"]
+            upload_timestamp = fallback["upload_timestamp"]
             creator = fallback["creator"]
             description = fallback["description"]
         except Exception as ytdlp_error:
@@ -95,6 +96,10 @@ class InstagramAdapter(MediaAdapter):
                 raise instaloader_error from ytdlp_error
             item_media = self._post_media(post)
             upload_date = post.date_utc.strftime("%Y%m%d")
+            posted = post.date_utc
+            if posted.tzinfo is None:
+                posted = posted.replace(tzinfo=timezone.utc)
+            upload_timestamp = valid_timestamp(posted.timestamp())
             creator = post.owner_username
             description = getattr(post, "caption", None)
         if not item_media:
@@ -118,6 +123,7 @@ class InstagramAdapter(MediaAdapter):
             description=description,
             creator=creator,
             upload_date=upload_date,
+            upload_timestamp=upload_timestamp,
             thumbnail_url=_first_thumbnail(item_media),
             items=items,
             capabilities=DownloadCapabilities(
@@ -161,10 +167,10 @@ class InstagramAdapter(MediaAdapter):
         if not item_media:
             raise ValueError("yt-dlp did not return any downloadable Instagram media")
 
-        timestamp = info.get("timestamp") or next(
+        timestamp = valid_timestamp(info.get("timestamp")) or valid_timestamp(next(
             (entry.get("timestamp") for entry in entries if entry.get("timestamp")),
             None,
-        )
+        ))
         date_utc = (
             datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
             if timestamp
@@ -175,7 +181,8 @@ class InstagramAdapter(MediaAdapter):
             "items": item_media,
             "sizes": sizes,
             "creator": creator,
-            "upload_date": date_utc.strftime("%Y%m%d"),
+            "upload_date": date_utc.strftime("%Y%m%d") if timestamp else info.get("upload_date"),
+            "upload_timestamp": timestamp,
             "date_utc": date_utc,
             "description": info.get("description") or next(
                 (entry.get("description") for entry in entries if entry.get("description")),
@@ -259,8 +266,8 @@ class InstagramAdapter(MediaAdapter):
             write_description_sidecar(staging_directory, base_name, bundle.description)
             group_name = base_name if options.group_multi_item and len(item_media) > 1 else None
             files = move_downloads(staging_directory, options.output_directory, group_name)
-            finalize_downloads(files, bundle.upload_date, options.preserve_upload_date)
-            return DownloadResult(files=files)
+            timestamp, warnings = finalize_downloads(files, bundle, options)
+            return DownloadResult(files=files, file_timestamp=timestamp, timestamp_warnings=warnings)
         finally:
             if options.cleanup_enabled:
                 shutil.rmtree(staging_directory, ignore_errors=True)

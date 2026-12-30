@@ -51,6 +51,7 @@ class MediaBundle:
     capabilities: DownloadCapabilities = field(default_factory=DownloadCapabilities)
     description: str | None = None
     subtitle_language: str | None = None
+    upload_timestamp: float | None = None
 
     @property
     def media_type(self):
@@ -78,3 +79,5 @@ class DownloadOptions:
 class DownloadResult:
     files: tuple[Path, ...]
     transcript_sources: tuple[Path, ...] = ()
+    file_timestamp: float | None = None
+    timestamp_warnings: tuple[str, ...] = ()

@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,6 +13,8 @@ from media_downloader.adapters.ytdlp_video import YtDlpVideoAdapter
 from media_downloader.adapters.instagram import InstagramAdapter
 from media_downloader.adapters.tiktok import TikTokAdapter
 from media_downloader.files import (
+    finalize_downloads,
+    valid_timestamp,
     move_downloads,
     media_output_stem,
     sanitize_filename,
@@ -37,6 +40,31 @@ class FakeInstagramLoader:
 
 
 class MediaCoreTests(unittest.TestCase):
+    def test_file_times_use_one_instant_for_all_files(self):
+        uploaded = datetime(2023, 8, 30, 17, 42, 13, tzinfo=timezone.utc).timestamp()
+        completed = uploaded + 1000000
+        with tempfile.TemporaryDirectory() as root:
+            files = tuple(Path(root) / name for name in ("song.wav", "description.txt"))
+            for path in files:
+                path.touch()
+            for preserve, source, expected in ((True, uploaded, uploaded), (False, uploaded, completed),
+                                                (True, None, completed)):
+                with self.subTest(preserve=preserve, source=source), patch("media_downloader.files.time.time", return_value=completed):
+                    stamp, warnings = finalize_downloads(
+                        files, SimpleNamespace(upload_timestamp=source, upload_date="20230830"),
+                        SimpleNamespace(preserve_upload_date=preserve))
+                    self.assertEqual(warnings, ())
+                    self.assertEqual(stamp, expected)
+                    for path in files:
+                        stat = path.stat()
+                        self.assertEqual(stat.st_mtime, expected)
+                        if hasattr(stat, "st_birthtime") and sys.platform == "win32":
+                            self.assertEqual(stat.st_birthtime, expected)
+
+    def test_bad_timestamps_are_unavailable(self):
+        for value in (None, "", 0, "bad", float("nan"), 1e40):
+            self.assertIsNone(valid_timestamp(value))
+
     def setUp(self):
         self.youtube = YtDlpVideoAdapter(
             Provider.YOUTUBE,
@@ -74,7 +102,7 @@ class MediaCoreTests(unittest.TestCase):
         fake_post = SimpleNamespace(
             typename="GraphSidecar",
             owner_username="creator",
-            date_utc=datetime(2026, 9, 8),
+            date_utc=datetime(2026, 9, 8, 15, 23, 45),
             caption="First line\nEmoji: 🎉 #launch @creator",
             get_sidecar_nodes=lambda: (
                 SimpleNamespace(
@@ -103,13 +131,14 @@ class MediaCoreTests(unittest.TestCase):
         self.assertEqual(bundle.creator, "creator")
         self.assertEqual(bundle.upload_date, "20260908")
         self.assertEqual(bundle.description, "First line\nEmoji: 🎉 #launch @creator")
+        self.assertEqual(bundle.upload_timestamp, fake_post.date_utc.replace(tzinfo=timezone.utc).timestamp())
         with tempfile.TemporaryDirectory() as temp_directory:
             result = instagram.download(
                 bundle,
                 options=SimpleNamespace(
                     output_directory=Path(temp_directory),
                     audio_only=False,
-                    preserve_upload_date=False,
+                    preserve_upload_date=True,
                     cleanup_enabled=True,
                     group_multi_item=True,
                 ),
@@ -117,6 +146,7 @@ class MediaCoreTests(unittest.TestCase):
             )
             self.assertEqual([path.suffix for path in result.files], [".jpg", ".mp4", ".txt"])
             self.assertTrue(all(path.exists() for path in result.files))
+            self.assertTrue(all(path.stat().st_mtime == bundle.upload_timestamp for path in result.files))
             self.assertEqual({path.parent.name for path in result.files}, {"Instagram post by creator [ABC123]"})
             self.assertEqual(
                 next(path for path in result.files if path.suffix == ".txt").read_text(encoding="utf-8"),
@@ -194,6 +224,7 @@ class MediaCoreTests(unittest.TestCase):
         self.assertEqual(bundle.creator, "creator")
         self.assertEqual(bundle.upload_date, "20260908")
         self.assertEqual(bundle.description, "Public carousel caption")
+        self.assertEqual(bundle.upload_timestamp, fallback_info["timestamp"])
         with tempfile.TemporaryDirectory() as temp_directory:
             result = instagram.download(
                 bundle,
@@ -284,6 +315,7 @@ class MediaCoreTests(unittest.TestCase):
                     "description": "TikTok caption #test",
                     "uploader": "creator",
                     "upload_date": "20260909",
+                    "timestamp": 1788939001,
                     "duration": 12,
                     "formats": [{"height": 720}],
                 }
@@ -294,6 +326,7 @@ class MediaCoreTests(unittest.TestCase):
 
         self.assertEqual(bundle.provider, Provider.TIKTOK)
         self.assertEqual(bundle.title, "Test TikTok")
+        self.assertEqual(bundle.upload_timestamp, 1788939001)
         self.assertEqual(bundle.description, "TikTok caption #test")
         self.assertEqual(bundle.creator, "creator")
         self.assertEqual(bundle.items[0].resolutions, ("720p",))

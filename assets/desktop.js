@@ -83,6 +83,7 @@ async function checkStorage() {
   id("download").disabled = Boolean(issue);
 }
 function output() {
+  id("timeFallback").hidden = !media || media.hasUploadTime || !prefs.preserve_upload_date;
   const audio = prefs.audio_only;
   const multi = media?.count > 1;
   const format = audio ? prefs.audio_format : media?.kind === "video" ? "MP4" : "";
