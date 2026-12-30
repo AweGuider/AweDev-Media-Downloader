@@ -155,10 +155,12 @@ html:has(dialog[open]){overflow:hidden}
 #awe-window .provider small,.state{color:var(--good)}
 #awe-window .modal{padding:0;color:var(--ink);max-height:calc(100vh - 26px);max-width:calc(100vw - 24px)}
 #awe-window .modal[open]{display:flex;flex-direction:column}
-#awe-window .modal::backdrop{background:#0e213b60}
+#awe-window .modal::backdrop{background:#0e213b57;backdrop-filter:blur(2px)}
 #awe-window .modalmain{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #awe-window .modalhead,#awe-window .modalfoot{flex-shrink:0}
-#awe-window .service{display:grid;grid-template-columns:100px 94px 1fr;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+#awe-window .service{display:grid;grid-template-columns:124px 94px 1fr;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+#awe-window .service .label{display:flex;align-items:center;align-self:start;gap:8px}
+#awe-window .service svg{width:20px;height:20px;color:var(--good)}
 #awe-window #log{max-height:min(600px,65vh);outline-offset:2px}
 #awe-window #noticeText{white-space:pre-line;overflow-wrap:anywhere}
 #awe-window summary{width:fit-content}
@@ -247,7 +249,7 @@ html:has(dialog[open]){overflow:hidden}
  <div class="row wrap rule diaghead"><button id="diag" class="flat" aria-expanded="false"><i data-lucide="chevron-right"></i><b>Diagnostics</b></button><span class="sub" id="health">Checking…</span><div class="end row" id="logactions" hidden><button class="flat link" id="expand">Expand</button><button id="copy" class="flat link"><i data-lucide="copy"></i>Copy</button></div></div>
  <div id="panel" style="padding:0 15px 14px" hidden><div class="grip" id="grip" data-tooltip="Drag to resize"></div><div tabindex="0" class="log" id="log" aria-label="Diagnostic results" role="region"></div></div>
 </section>
-<footer class="row wrap"><span id="footstatus">AweDev Media Downloader</span><button class="end flat" id="support"><i data-lucide="coffee"></i>Buy a Cappuccino</button></footer>
+<footer class="row wrap"><span id="footstatus">AweDev Media Downloader</span><button class="end flat" id="support"><i data-lucide="coffee"></i>You can support me with a Cappuccino</button></footer>
 </div>
 <dialog class="modal" id="overlay" aria-labelledby="modalname">
   <div class="row modalhead"><h1 id="modalname">Updates &amp; Components</h1><button id="close" class="flat end" aria-label="Close dialog"><i data-lucide="x"></i></button></div>

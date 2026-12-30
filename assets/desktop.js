@@ -298,6 +298,11 @@ function showHealth(data) {
       field.className = css;
       field.style.whiteSpace = "pre-line";
       field.textContent = text;
+      if (css === "label") {
+        const icon = button.querySelector("svg").cloneNode(true);
+        icon.setAttribute("aria-hidden", "true");
+        field.prepend(icon);
+      }
       row.append(field);
     }
     id("services").append(row);
